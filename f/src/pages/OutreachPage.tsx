@@ -3,6 +3,7 @@ import { useApp } from '@/lib/AppContext'
 import { SendWindowCard, DialCards, StatusBreakdown, ServiceHealth } from '@/components/widgets'
 import { RiseIn } from '@/components/motion'
 import { Card, SectionTitle, MonoLabel, Badge, EmptyState, Avatar, initialsOf, LoadingState } from '@/components/ui'
+import { RagOutreachPanel } from '@/components/RagOutreachPanel'
 
 export const OutreachPage: React.FC = () => {
   const { outreach, loading, stats } = useApp()
@@ -11,6 +12,10 @@ export const OutreachPage: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-7">
+      <RiseIn>
+        <RagOutreachPanel />
+      </RiseIn>
+
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_296px] gap-7">
         <RiseIn>
           <SendWindowCard />

@@ -59,6 +59,34 @@ Takes the platform from an assisted manual tool to a closed-loop 24/7 autonomous
   - API Health (`/api/health`): HTTP 200 (FUNCTION_INVOCATION_FAILED resolved)
   - Live Data API (`/api/campaigns`, `/api/dashboard/stats`): HTTP 200
 - [x] Verified Supabase environment variables configured in Vercel project settings (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`).
+- [x] Real Mode Step 1 implemented (2026-11-29):
+  - Created `src/middleware/apiKey.js` checking `x-api-key` header via `crypto.timingSafeEqual` (fail-closed without real key; no `x-bypass-auth` or demo placeholders).
+  - Created `src/services/webhook.js` with `sendToRegen()`, `verifyWebhook()`, `verifyWebhookMiddleware()`, `createWebhookDraft()`, `handleIncomingWebhook()`, and `getRealSupabaseClient()` using `REGEN_WEBHOOK_SECRET`, real Supabase Postgres only (no mock/demo fallback), and strict Approve Mode ON (`status: 'pending_approval'`, blocking auto-apply, auto-send email, and CAPTCHA/OTP bypass).
+  - Synced `src/config/env.js` and `.env.example` with `API_KEY`, `REGEN_WEBHOOK_SECRET`, `REGEN_WEBHOOK_URL`.
+  - Added `test/real-mode-step1.test.js` (11/11 passing).
+- [x] Real Mode Step 2 implemented (2026-11-29):
+  - Mounted `verifyWebhookMiddleware` and `apiKeyMiddleware` in `src/server.js` with `POST /api/regen/webhook`, `GET /api/regen/pending`, and `POST /api/regen/approve/:id` (plus `rawBody` capture in `express.json` and `isMainModule` entrypoint guard).
+  - Extended `src/services/webhook.js` with `regen_approval_queue` + `regen_outbox` persistence (`createWebhookDraft`, `listPendingDrafts`, `approveDraft` locking draft on human approval, `createRegenHandlers`, `createRegenRouter`).
+  - Created `supabase/migrations/20260215_02_regen_outbox.sql` (`regen_outbox`, `regen_approval_queue`, `audit_log` DDL + triggers + RLS) — not executed against live DB.
+  - Added `test/real-mode-step2.test.js` covering webhook verification, pending list, and human approve + lock flow.
+- [x] Real Mode Step 3 implemented & verified (2026-11-29):
+  - Created durable `regen_outbox` worker `src/jobs/regenOutboxWorker.js` (exponential backoff, 5-attempt dead-letter, Approve Mode enforcement, 1-min cron `scheduleRegenOutboxWorker()`).
+  - Created `src/routes/regen.routes.js` (`POST /api/regen/reject/:id` locking draft with required reason, `GET /api/regen/outbox` with status filtering) and wired them + `scheduleRegenOutboxWorker()` in `src/server.js`.
+  - Security review & hardening on `src/middleware/apiKey.js` and `src/services/webhook.js`: preserved real `match_score` in `regen_approval_queue`, allowed `draft.approved` outbox dispatch only when `locked === true && status === 'approved'` while still blocking `autoApply`/`autoSendEmail`/`bypassCaptcha`/`bypassOtp`.
+  - Built Approve/Reject UI in `f/src/components/RegenApprovalSection.tsx`, `f/src/lib/regen-helpers.ts`, `f/src/lib/api.ts`, `f/src/pages/DashboardPage.tsx`, and `f/src/pages/Dashboard.tsx` (real `match_score`, zero fake data).
+  - Created `docs/REAL_MODE_STEP3.md` with verbatim SQL for `supabase/migrations/20260215_02_regen_outbox.sql` and exact Vercel env vars (`SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `API_KEY`, `REGEN_WEBHOOK_SECRET`, `REGEN_WEBHOOK_URL`).
+  - Added `test/real-mode-step3.test.js` — 21/21 tests passing across Step 1–3 suites, `tsc -b && vite build` clean (2.61s).
+- [x] Installed Supabase CLI (`3.4.0`) & Vercel CLI (`68.0.0`) globally and created deployment scripts (2026-11-29):
+  - Created `scripts/setup-supabase.sh` (reads `.env`, rejects placeholders, links project ref if needed, runs `supabase db push --remote` for `supabase/migrations/20260215_02_regen_outbox.sql`).
+  - Created `scripts/setup-vercel.sh` (reads `.env`, rejects placeholders, pushes `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `API_KEY`, `REGEN_WEBHOOK_SECRET`, `REGEN_WEBHOOK_URL` via `vercel env add ... --environment ... --force --yes`).
+- [x] Applied Judges Brutal Review 10/10 Honesty & Demo Fixes on `feat/paper-exact-v1` (uncommitted, awaiting Judges re-check before commit/push):
+  - **Honest LLM Faithfulness & Latency**: Separated `llmFaithfulness` / `llmP95Ms` (`N/A (LLM offline)` when `OPENAI_API_KEY` is absent) from deterministic `templateCitationCoverage` and local `retrievalP50Ms` / `retrievalP95Ms`.
+  - **Expanded Corpus (120 Jobs) & Honest Eval Disclosure**: Added 94 realistic distractors to `src/data/jobCorpus.js` (120 total) and paraphrased queries in `src/data/evalQueries.js`; explicitly disclosed self-authored benchmark scope and `local-384d-fallback` vector status in CLI, API, and UI.
+  - **Honest Naming & Prompting vs Marginalization**: Replaced `"Built on RAG (Lewis et al. 2020)"` with `"RAG-inspired (Simplified) + Demo · Inspired by Lewis et al. (2020)"` across `RagShell.tsx`, `LandingPage.tsx`, `f/public/landing.html`; replaced `P(y|x)` marginalization label with `promptGrounding` (`top5-single-pass-prompting`).
+  - **Interactive Demo Pages**: Built `/dynamo-demo` (`f/src/pages/DynamoDemoPage.tsx`: 3-node Consistent Hashing Ring, Sloppy Quorum, Hinted Handoff sync, Vector Clocks) and `/mapreduce-demo` (`f/src/pages/MapReduceDemoPage.tsx`: Coordinator + 3 Workers, Kill Worker -> Task Reassignment, Reduce).
+  - **Honest README**: Added `"What I Built vs What I Did NOT Build"` and `"If Interviewer Asks"` Q&A in `README.md`.
+  - **Verification**: `npm --prefix f run lint` (0 errors), `npm run build` (850ms, 0 errors), `node --test` (28/28 passed), `node test-verification.js` (passed), `npm run eval` (60/60 evaluated).
+- [ ] Awaiting user + judges verification before committing/pushing `feat/paper-exact-v1` and proceeding to Regen OS PDF.
 - [ ] Configure production environment variables in Vercel project settings.
 - [ ] Apply migration `db/migrations/20240101001200_create_candidate_vault_table.sql` in Supabase SQL editor or via `supabase db push --linked`.
 - [ ] Connect Playwright headless fallback for complex multi-page Workday login portals.
@@ -75,10 +103,24 @@ Takes the platform from an assisted manual tool to a closed-loop 24/7 autonomous
 - `f/src/pages/jobs/CandidateVaultPage.tsx` (Removed unused lucide-react imports)
 
 ### New
+- `scripts/setup-supabase.sh`
+- `scripts/setup-vercel.sh`
+- `src/jobs/regenOutboxWorker.js`
+- `src/routes/regen.routes.js`
+- `f/src/components/RegenApprovalSection.tsx`
+- `f/src/lib/regen-helpers.ts`
+- `f/src/pages/Dashboard.tsx`
+- `docs/REAL_MODE_STEP3.md`
+- `test/real-mode-step3.test.js`
+- `supabase/migrations/20260215_02_regen_outbox.sql`
+- `test/real-mode-step2.test.js`
+- `src/services/webhook.js`
+- `src/middleware/apiKey.js`
+- `test/real-mode-step1.test.js`
 - `src/jobs/job-autopilot.job.js`
 - `db/migrations/20240101001200_create_candidate_vault_table.sql`
 - `f/src/pages/jobs/CandidateVaultPage.tsx`
 
 ## Last updated
 
-2026-10-20
+2026-12-05

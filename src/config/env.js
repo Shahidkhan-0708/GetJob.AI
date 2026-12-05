@@ -74,7 +74,14 @@ export const config = Object.freeze({
 
   security: {
     adminApiKey: getEnv('ADMIN_API_KEY', 'dev_admin_key_123'),
+    apiKey: getEnv('API_KEY', ''),
     unsubscribeJwtSecret: getEnv('UNSUBSCRIBE_JWT_SECRET', 'super_secret_unsubscribe_jwt_key'),
     webhookSecret: getEnv('WEBHOOK_SECRET', 'webhook_secret_key'),
+    regenWebhookSecret: getEnv('REGEN_WEBHOOK_SECRET', ''),
+  },
+
+  regen: {
+    webhookUrl: getEnv('REGEN_WEBHOOK_URL', ''),
+    webhookSecret: getEnv('REGEN_WEBHOOK_SECRET', ''),
   },
 });

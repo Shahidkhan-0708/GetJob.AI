@@ -46,6 +46,11 @@ const OUTREACH_NAV: NavItem[] = [
 
 const JOB_SEARCH_NAV: NavItem[] = [
   { to: '/jobs/dashboard', label: 'Dashboard', icon: BarChart3, module: 'job_search' },
+  { to: '/search', label: 'RAG Search', icon: SearchCheck, module: 'job_search' },
+  { to: '/evals', label: 'Evals (60-Q)', icon: ClipboardCheck, module: 'job_search' },
+  { to: '/metrics', label: 'Metrics', icon: Gauge, module: 'job_search' },
+  { to: '/dynamo-demo', label: 'Dynamo Demo', icon: Workflow, module: 'job_search' },
+  { to: '/mapreduce-demo', label: 'MapReduce Demo', icon: RefreshCw, module: 'job_search' },
   { to: '/jobs/vault', label: 'Knowledge Vault', icon: Database, module: 'job_search' },
   { to: '/jobs/discovery', label: 'Job Discovery', icon: Briefcase, module: 'job_search' },
   { to: '/jobs/research', label: 'Job Research', icon: SearchCheck, module: 'job_search' },

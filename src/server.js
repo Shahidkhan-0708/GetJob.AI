@@ -24,6 +24,9 @@ import { resetStaleClaims, clearProcessedGmailMessages } from './db/outreach.js'
 import { generateAuthUrl, exchangeCodeForTokens, testGmail } from './integrations/gmail/client.js';
 import { webhookRouter } from './webhooks/email-events.js';
 import { requireApiKey } from './middleware/api-key.js';
+import { apiKeyMiddleware } from './middleware/apiKey.js';
+import { verifyWebhookMiddleware, createRegenHandlers } from './services/webhook.js';
+import { createRegenStep3Handlers } from './routes/regen.routes.js';
 import { requireAuth } from './middleware/supabase-auth.js';
 import { requireModule, attachUserProfile } from './middleware/rbac.js';
 
@@ -35,6 +38,7 @@ import { dashboardRouter } from './routes/dashboard.routes.js';
 import { alumniRouter } from './routes/alumni.routes.js';
 import { jobSearchRouter } from './routes/job-search.routes.js';
 import { composioRouter } from './routes/composio.routes.js';
+import { ragRouter } from './routes/rag.routes.js';
 
 // Scheduled Jobs
 import { scheduleOutreachJob } from './jobs/send-outreach.job.js';
@@ -45,9 +49,14 @@ import { scheduleCleanupStaleClaimsJob } from './jobs/cleanup-stale-claims.job.j
 import { scheduleImportJob } from './jobs/import.job.js';
 import { schedulePersonalizationJob } from './jobs/personalization.job.js';
 import { scheduleJobAutopilot } from './jobs/job-autopilot.job.js';
+import { scheduleRegenOutboxWorker } from './jobs/regenOutboxWorker.js';
 
 const app = express();
-app.use(express.json());
+app.use(express.json({
+  verify: (req, _res, buf) => {
+    req.rawBody = buf;
+  },
+}));
 
 // Serve the built React frontend when available. Prefer the V2 redesign
 // (f/dist); fall back to the earlier React build (frontend/dist); otherwise
@@ -66,7 +75,12 @@ const staticRoot = fs.existsSync(v2ReactDist)
 const landingPath = path.join(__dirname, '..', 'f', 'public', 'landing.html');
 const hasLanding = fs.existsSync(landingPath);
 if (hasLanding) {
-  app.get('/', (_req, res) => res.sendFile(landingPath));
+  app.get('/', (req, res) => {
+    if (req.query.demo === '1') {
+      return res.sendFile(path.join(staticRoot, 'index.html'));
+    }
+    return res.sendFile(landingPath);
+  });
 }
 
 // Dashboard SPA static assets (f/dist) — serves JS/CSS bundles and index.html
@@ -169,9 +183,17 @@ app.get('/unsubscribe', async (req, res) => {
 });
 
 // ----------------------------------------------------
-// Webhooks Router
+// Webhooks Router & Real Mode Regen Approval Queue
 // ----------------------------------------------------
 app.use('/webhooks', webhookRouter);
+
+const regenHandlers = createRegenHandlers();
+const regenStep3Handlers = createRegenStep3Handlers();
+app.post('/api/regen/webhook', verifyWebhookMiddleware, regenHandlers.ingestWebhook);
+app.get('/api/regen/pending', apiKeyMiddleware, regenHandlers.listPending);
+app.post('/api/regen/approve/:id', apiKeyMiddleware, regenHandlers.approveDraft);
+app.post('/api/regen/reject/:id', apiKeyMiddleware, regenStep3Handlers.rejectDraft);
+app.get('/api/regen/outbox', apiKeyMiddleware, regenStep3Handlers.listOutbox);
 
 // ----------------------------------------------------
 // API Routers (Import, Personalization, Review, Bulk, Data)
@@ -181,6 +203,9 @@ app.use('/api', requireModule('outreach'), importRouter);
 app.use('/api', requireModule('outreach'), personalizationRouter);
 app.use('/api', requireModule('outreach'), dashboardRouter);
 app.use('/api', requireModule('outreach'), alumniRouter);
+
+// RAG + MapReduce + Dynamo Paper Exact endpoints (must come before /api catch-all auth routers)
+app.use('/api/rag', ragRouter);
 
 // User-scoped third-party connections shared by both workspaces.
 app.use('/api', composioRouter);
@@ -345,7 +370,8 @@ export default app;
 
 // Start server when executed directly as entrypoint in a standalone Node.js environment
 const isServerless = Boolean(process.env.VERCEL || process.env.VERCEL_SERVERLESS || process.env.AWS_LAMBDA_FUNCTION_NAME);
-if (!isServerless) {
+const isMainModule = Boolean(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url));
+if (!isServerless && isMainModule) {
   // ----------------------------------------------------
   // Register Cron Jobs & Start Server
   // ----------------------------------------------------
@@ -357,6 +383,7 @@ if (!isServerless) {
   scheduleImportJob();
   schedulePersonalizationJob();
   scheduleJobAutopilot();
+  scheduleRegenOutboxWorker();
 
   if (config.env === 'production') {
     const usingDefaults = [];

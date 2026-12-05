@@ -9,6 +9,7 @@
     "start": "node src/server.js",
     "dev": "node --watch-path=src src/server.js",
     "test": "node --test",
+    "eval": "node src/eval-cli.js",
     "heroku-postbuild": "cd f && npm install && npm run build"
   },
   "engines": {

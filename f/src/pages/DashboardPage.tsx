@@ -12,6 +12,7 @@ import {
 } from '@/components/widgets'
 import { RiseIn } from '@/components/motion'
 import { LoadingState } from '@/components/ui'
+import { RegenApprovalSection } from '@/components/RegenApprovalSection'
 
 export const DashboardPage: React.FC = () => {
   const { stats, loading, reviewQueue, profiles, approve, reject } = useApp()
@@ -76,6 +77,11 @@ export const DashboardPage: React.FC = () => {
           <InboundList />
         </RiseIn>
       </div>
+
+      {/* Real Mode Regen Approval Queue */}
+      <RiseIn delay={340}>
+        <RegenApprovalSection />
+      </RiseIn>
     </div>
   )
 }

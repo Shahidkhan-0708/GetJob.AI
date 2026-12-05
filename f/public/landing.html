@@ -912,7 +912,15 @@
     </a>
     <h1 class="anim-h1">Personalized outreach that actually gets replies.</h1>
     <p class="sub anim-sub">Import leads, enrich with research, generate AI-crafted emails, and track every reply — all from one dashboard.</p>
-    <a class="btn-hero anim-cta" href="/signup">Start Free</a>
+    <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+      <a class="btn-hero anim-cta" href="/?demo=1">?demo=1</a>
+      <a class="btn-hero anim-cta" href="/signup">Start Free</a>
+    </div>
+    <div id="liveMetricsStrip" style="margin-top:20px;display:inline-flex;gap:20px;padding:10px 18px;border-radius:999px;background:rgba(20,29,38,0.68);border:1px solid rgba(255,255,255,0.16);font-size:13px;color:rgba(255,255,255,0.88);">
+      <span>Retrieval Recall@5: <strong id="stripRecall">…</strong></span>
+      <span>Retrieval p95: <strong id="stripP95">…</strong></span>
+      <span>LLM E2E p95: <strong id="stripLlmP95">…</strong></span>
+    </div>
   </div>
 
   <div class="logos anim-logos">
@@ -1086,12 +1094,14 @@
 
 <!-- ============ FOOTER ============ -->
 <footer>
-  <span>© 2026 College Outreach Automation. All rights reserved.</span>
+  <span>RAG-inspired (Simplified) + Demo · Inspired by Lewis et al. (2020) · © 2026 GetJob.AI</span>
   <div class="footer-links">
-    <a href="#">Privacy</a>
-    <a href="#">Terms</a>
-    <a href="#">Documentation</a>
-    <a href="#">GitHub</a>
+    <a href="/?demo=1">?demo=1</a>
+    <a href="/search">Search</a>
+    <a href="/dynamo-demo">Dynamo Demo</a>
+    <a href="/mapreduce-demo">MapReduce Demo</a>
+    <a href="/evals">Evals</a>
+    <a href="/metrics">Metrics</a>
   </div>
 </footer>
 
@@ -1171,6 +1181,20 @@
       }
     }, { passive: true });
   }
+
+  // Fetch real Retrieval Recall@5 and p95 latency for the live metrics strip
+  fetch('/api/rag/metrics')
+    .then(function(r) { return r.ok ? r.json() : null; })
+    .then(function(data) {
+      var rEl = document.getElementById('stripRecall');
+      var pEl = document.getElementById('stripP95');
+      var lEl = document.getElementById('stripLlmP95');
+      if (!data) return;
+      if (rEl && typeof data.avgRecallAt5 === 'number') rEl.textContent = (data.avgRecallAt5 * 100).toFixed(1) + '%';
+      if (pEl && typeof data.retrievalP95Ms === 'number') pEl.textContent = data.retrievalP95Ms.toFixed(2) + ' ms';
+      if (lEl) lEl.textContent = typeof data.llmP95Ms === 'number' ? data.llmP95Ms.toFixed(0) + ' ms' : 'N/A (offline)';
+    })
+    .catch(function() {});
 
   // Ensure application links navigate the top window seamlessly
   document.addEventListener('click', function(e) {

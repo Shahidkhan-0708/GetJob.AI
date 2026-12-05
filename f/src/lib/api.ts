@@ -843,3 +843,352 @@ export const runJobAutopilot = () =>
   }>('/jobs/autopilot/run', {
     method: 'POST',
   })
+
+// ---------------------------------------------------------------------------
+// Real Mode: Regen Approval Queue & Outbox
+// ---------------------------------------------------------------------------
+
+export interface RegenPendingDraft {
+  id: string
+  canonical_hash: string
+  source_event_id: string | null
+  event_type: string
+  title: string
+  company: string
+  url: string | null
+  location: string | null
+  description: string | null
+  match_score: number | null
+  payload: Record<string, unknown>
+  status: 'pending_approval' | 'approved' | 'rejected'
+  locked: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface RegenOutboxEvent {
+  id: string
+  event_id: string
+  event_type: string
+  payload: Record<string, unknown>
+  status: 'pending' | 'sent' | 'failed' | 'dead_letter'
+  attempts: number
+  next_attempt_at: string
+  last_error: string | null
+  sent_at: string | null
+  dead_lettered_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+const regenHeaders = (): Record<string, string> =>
+  ADMIN_API_KEY ? { 'x-api-key': ADMIN_API_KEY } : {}
+
+export const getRegenPending = (limit = 50) =>
+  request<{
+    success: boolean
+    approveMode: boolean
+    status: string
+    drafts: RegenPendingDraft[]
+  }>(`/regen/pending?limit=${limit}`, {
+    headers: regenHeaders(),
+  }).then(r => r.drafts)
+
+export const approveRegenDraft = (id: string, data: { approvedBy?: string; notes?: string } = {}) =>
+  request<{
+    success: boolean
+    draft: RegenPendingDraft
+    status: string
+    locked: boolean
+    approveMode: boolean
+  }>(`/regen/approve/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: regenHeaders(),
+    body: JSON.stringify(data),
+  })
+
+export const rejectRegenDraft = (id: string, data: { reason: string; rejectedBy?: string }) =>
+  request<{
+    success: boolean
+    draft: RegenPendingDraft
+    status: string
+    locked: boolean
+    reason: string
+    approveMode: boolean
+  }>(`/regen/reject/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: regenHeaders(),
+    body: JSON.stringify(data),
+  })
+
+export const getRegenOutbox = (status?: string, limit = 50) => {
+  const qs = new URLSearchParams({ limit: String(limit) })
+  if (status) qs.set('status', status)
+  return request<{
+    success: boolean
+    approveMode: boolean
+    events: RegenOutboxEvent[]
+    total: number
+  }>(`/regen/outbox?${qs.toString()}`, {
+    headers: regenHeaders(),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Paper-Exact RAG + MapReduce + Dynamo APIs
+// ---------------------------------------------------------------------------
+
+export type RetrievalMode = 'bm25' | 'vector' | 'hybrid'
+
+export interface RagPassage {
+  id: string
+  citationIndex: number
+  citation: string
+  title: string
+  company: string
+  location: string
+  salary: string | null
+  skills: string[]
+  matchedSkills: string[]
+  text: string
+  tokenCount: number
+  source_url: string
+  posted_at: string
+  freshnessDays: number
+  freshnessWarning: boolean
+  score: number
+  bm25Score: number
+  vectorScore: number
+  similarity: number
+  p_z_given_x: number
+  latencyMs: number
+  category: string
+}
+
+export interface RagSearchResponse {
+  success: boolean
+  query: string
+  normalized: {
+    original: string
+    normalized: string
+    terms: string[]
+    language: string
+    isHindiOrHinglish: boolean
+  }
+  mode: RetrievalMode
+  vectorBackend: 'supabase-pgvector' | 'local-384d-fallback'
+  vectorNote: string
+  cacheHeader: string
+  cacheStatus: 'HIT' | 'MISS'
+  cacheKey: string
+  latencyMs: number
+  retrievalLatencyMs: number
+  results: RagPassage[]
+  answer: string
+  model: string
+  generationMode: 'openai-llm' | 'offline-fallback-no-llm' | 'guardrail-refusal'
+  llmUsed: boolean
+  llmLatencyMs: number | null
+  fallback: boolean
+  grounded: boolean
+  citedIndices: number[]
+  llmFaithfulness: number | null
+  templateCitationCoverage: number
+  promptGrounding: {
+    strategy: string
+    note: string
+    promptContextScore: number
+    retrieverWeights: Array<{ id: string; p_z_given_x: number; lexicalOverlap: number; weightedContribution: number }>
+  }
+}
+
+export interface RagJobDetailResponse {
+  success: boolean
+  job: RagPassage & { description: string }
+  whyMatched: {
+    queryUsed: string
+    topSkills: string[]
+    similarity: number
+    hybridScore: number
+    freshnessDays: number
+    freshnessWarning: boolean
+  }
+  latencyMs: number
+}
+
+export interface RagOutreachDraftResponse {
+  success: boolean
+  draft: string
+  grounded: boolean
+  generationMode: string
+  llmUsed: boolean
+  llmFaithfulness: number | null
+  templateCitationCoverage: number
+  lineChecks: Array<{ line: string; hasCitation: boolean; citations: number[] }>
+  citedIndices: number[]
+  fallback: boolean
+  model: string
+  handoffQueue: {
+    pendingCount: number
+    replayedCount: number
+    deadLetterCount: number
+  }
+  passages: RagPassage[]
+  latencyMs: number
+}
+
+export interface RagEvalRow {
+  id: string
+  category: 'Backend' | 'AI' | 'Mixed' | 'Adversarial' | 'Out-of-scope'
+  query: string
+  recallAt5: number
+  top1Hit: number
+  llmUsed: boolean
+  generationMode: string
+  llmFaithfulness: number | null
+  templateCitationCoverage: number
+  retrievalLatencyMs: number
+  llmLatencyMs: number | null
+  grounded: boolean
+  citedIndices: number[]
+  topHitId: string | null
+}
+
+export interface RagEvalsResponse {
+  success: boolean
+  runAt: string
+  mode: RetrievalMode
+  corpusSize: number
+  vectorBackend: string
+  vectorNote: string
+  llmActive: boolean
+  evalScopeNote: string
+  totalQueries: number
+  summary: {
+    avgRecallAt5: number
+    inScopeRecallAt5: number
+    top1Accuracy: number
+    llmFaithfulness: number | null
+    templateCitationCoverage: number
+    retrievalP50Ms: number
+    retrievalP95Ms: number
+    llmP50Ms: number | null
+    llmP95Ms: number | null
+  }
+  byCategory: Record<string, {
+    count: number
+    avgRecallAt5: number
+    top1Accuracy: number
+    llmFaithfulness: number | null
+    templateCitationCoverage: number
+    retrievalP95Ms: number
+  }>
+  rows: RagEvalRow[]
+}
+
+export interface RagMetricsResponse {
+  success: boolean
+  totalRequests: number
+  cacheHits: number
+  cacheMisses: number
+  cacheHitRate: number
+  rateLimitHits: number
+  deadLetterCount: number
+  walSizeBytes: number
+  walEntryCount: number
+  recentWal: Array<{ seq?: number; ts?: string; eventType?: string; payload?: unknown }>
+  totalCostUsd: number
+  llmCallCount: number
+  costPerReqUsd: number | null
+  corpusSize: number
+  vectorBackend: string
+  vectorNote: string
+  retrievalP50Ms: number
+  retrievalP95Ms: number
+  llmP50Ms: number | null
+  llmP95Ms: number | null
+  avgRecallAt5: number
+  inScopeRecallAt5: number
+  llmFaithfulness: number | null
+  templateCitationCoverage: number
+  llmActive: boolean
+  mapReduceLastRun: {
+    totalListings: number
+    chunkSize: number
+    totalChunks: number
+    completedChunks: number
+    reassignedChunks: number
+    deadLetterChunks: number
+    deduplicatedCount: number
+    latencyMs: number
+    finishedAt: string
+  } | null
+  handoffQueue: {
+    pendingCount: number
+    replayedCount: number
+    deadLetterCount: number
+    pending: Array<{ id: string; query: string; reason: string; attempts: number; createdAt: string }>
+    deadLetters: Array<{ id: string; query: string; reason: string; attempts: number; failedAt: string }>
+  }
+}
+
+export const ragSearch = (q: string, mode: RetrievalMode = 'hybrid', opts: { simulateLlmFailure?: boolean; skipCache?: boolean } = {}) => {
+  const qs = new URLSearchParams({ q, mode })
+  if (opts.simulateLlmFailure) qs.set('simulateLlmFailure', 'true')
+  if (opts.skipCache) qs.set('skipCache', 'true')
+  return request<RagSearchResponse>(`/rag/search?${qs.toString()}`)
+}
+
+export const getRagJobs = () =>
+  request<{ success: boolean; count: number; jobs: Array<RagPassage & { description: string }> }>('/rag/jobs')
+
+export const getRagJobDetail = (id: string, q?: string) => {
+  const qs = q ? `?q=${encodeURIComponent(q)}` : ''
+  return request<RagJobDetailResponse>(`/rag/jobs/${encodeURIComponent(id)}${qs}`)
+}
+
+export const generateRagOutreachDraft = (payload: {
+  jobId?: string
+  query?: string
+  candidateName?: string
+  candidateSkills?: string[]
+  simulateLlmFailure?: boolean
+  forceUngrounded?: boolean
+}) =>
+  request<RagOutreachDraftResponse>('/rag/outreach/draft', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const getRagEvals = () =>
+  request<RagEvalsResponse>('/rag/evals')
+
+export const runRagEvals = (mode: RetrievalMode = 'hybrid') =>
+  request<RagEvalsResponse>('/rag/evals/run', {
+    method: 'POST',
+    body: JSON.stringify({ mode }),
+  })
+
+export const getRagMetrics = () =>
+  request<RagMetricsResponse>('/rag/metrics')
+
+export const runRagIngest = (payload: { count?: number; simulateCrashChunkIndex?: number | null } = {}) =>
+  request<{
+    success: boolean
+    totalListings: number
+    chunkSize: number
+    totalChunks: number
+    completedChunks: number
+    reassignedChunks: number
+    deadLetterChunks: number
+    deduplicatedCount: number
+    latencyMs: number
+  }>('/rag/ingest', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+
+export const replayRagHandoff = () =>
+  request<{ success: boolean; replayedCount: number; deadLetteredCount: number; pendingCount: number }>('/rag/handoff/replay', {
+    method: 'POST',
+  })

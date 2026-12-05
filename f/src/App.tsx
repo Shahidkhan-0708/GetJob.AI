@@ -9,6 +9,8 @@ import { PageTransition } from '@/components/PageTransition'
 import LoginPage from '@/pages/LoginPage'
 import SignupPage from '@/pages/SignupPage'
 import LandingPage from '@/pages/LandingPage'
+import { RagShell } from '@/components/RagShell'
+import { RagOutreachPanel } from '@/components/RagOutreachPanel'
 
 // Route-level code splitting: each page loads in its own chunk so the initial
 // bundle stays small and only what's visited is downloaded.
@@ -39,12 +41,48 @@ const FollowUpsPage = lazy(() => import('@/pages/jobs/FollowUpsPage').then(m => 
 const JobTrackingPage = lazy(() => import('@/pages/jobs/JobTrackingPage').then(m => ({ default: m.JobTrackingPage })))
 const CandidateVaultPage = lazy(() => import('@/pages/jobs/CandidateVaultPage').then(m => ({ default: m.CandidateVaultPage })))
 
+// Paper-Exact RAG pages (lazy-loaded)
+const SearchPage = lazy(() => import('@/pages/SearchPage').then(m => ({ default: m.SearchPage })))
+const JobDetailPage = lazy(() => import('@/pages/JobDetailPage').then(m => ({ default: m.JobDetailPage })))
+const EvalsPage = lazy(() => import('@/pages/EvalsPage').then(m => ({ default: m.EvalsPage })))
+const MetricsPage = lazy(() => import('@/pages/MetricsPage').then(m => ({ default: m.MetricsPage })))
+const DynamoDemoPage = lazy(() => import('@/pages/DynamoDemoPage').then(m => ({ default: m.DynamoDemoPage })))
+const MapReduceDemoPage = lazy(() => import('@/pages/MapReduceDemoPage').then(m => ({ default: m.MapReduceDemoPage })))
+
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth()
   if (loading) return <LoadingState label="Checking session…" />
   if (!user) return <Navigate to="/login" replace />
   return <>{children}</>
+}
+
+function OutreachRoute() {
+  const { user, loading } = useAuth()
+  if (loading) return <LoadingState label="Checking session…" />
+  if (!user) {
+    return (
+      <RagShell
+        title="Outreach — Grounded Citations & Fallback"
+        subtitle="Green Grounded badge when every line has a citation, Red if missing, and Fallback badge on LLM failure."
+      >
+        <RagOutreachPanel />
+      </RagShell>
+    )
+  }
+  return (
+    <UserProfileProvider>
+      <AppShell>
+        <AnimatedPage>
+          <Suspense fallback={<LoadingState label="Loading…" />}>
+            <ModuleGuard module="outreach">
+              <OutreachPage />
+            </ModuleGuard>
+          </Suspense>
+        </AnimatedPage>
+      </AppShell>
+    </UserProfileProvider>
+  )
 }
 
 /** Wraps each page in a fade-in animation on route change. */
@@ -73,7 +111,7 @@ function App() {
       <Route path="/research" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="outreach"><ResearchPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
       <Route path="/personalization" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="outreach"><PersonalizationPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
       <Route path="/review" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="outreach"><ReviewPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
-      <Route path="/outreach" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="outreach"><OutreachPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
+      <Route path="/outreach" element={<OutreachRoute />} />
       <Route path="/replies" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="outreach"><RepliesPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
       <Route path="/campaigns" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="outreach"><CampaignsPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
       <Route path="/campaigns/:id" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="outreach"><CampaignDetailPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
@@ -92,7 +130,15 @@ function App() {
       <Route path="/jobs/tracking" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="job_search"><JobTrackingPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
       <Route path="/jobs/vault" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="job_search"><CandidateVaultPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
 
-      {/* Root renders the marketing Hero landing page */}
+      {/* Paper-Exact RAG pages (6 exact routes from PDF Part F) */}
+      <Route path="/search" element={<AnimatedPage><Suspense fallback={<LoadingState label="Loading search…" />}><SearchPage /></Suspense></AnimatedPage>} />
+      <Route path="/jobs/:id" element={<AnimatedPage><Suspense fallback={<LoadingState label="Loading job detail…" />}><JobDetailPage /></Suspense></AnimatedPage>} />
+      <Route path="/evals" element={<AnimatedPage><Suspense fallback={<LoadingState label="Loading evals…" />}><EvalsPage /></Suspense></AnimatedPage>} />
+      <Route path="/metrics" element={<AnimatedPage><Suspense fallback={<LoadingState label="Loading metrics…" />}><MetricsPage /></Suspense></AnimatedPage>} />
+      <Route path="/dynamo-demo" element={<AnimatedPage><Suspense fallback={<LoadingState label="Loading Dynamo demo…" />}><DynamoDemoPage /></Suspense></AnimatedPage>} />
+      <Route path="/mapreduce-demo" element={<AnimatedPage><Suspense fallback={<LoadingState label="Loading MapReduce demo…" />}><MapReduceDemoPage /></Suspense></AnimatedPage>} />
+
+      {/* Root renders the Home page */}
       <Route path="/" element={<LandingPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

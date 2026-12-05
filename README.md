@@ -1,8 +1,31 @@
-# ⚡ CareerRizz
+# ⚡ CareerRizz / GetJob.AI
 
-> **Next-Gen Autonomous Job Search, AI Career Intelligence & Automated Outreach Engine**
+> **RAG-inspired (Simplified) + Interactive Paper Demos · Autonomous Job Search & Outreach Engine**
 
-CareerRizz is a full-stack, autonomous career orchestration platform. It streamlines job discovery across top ATS platforms (Greenhouse, Lever, Ashby, Adzuna), performs automated company & role intelligence, scores candidate resumes using high-dimensional semantic vector embeddings (`pgvector` / Voyage AI), drafts evidence-backed personalized outreach & cover letters, and executes verified, rate-limited email campaigns with automated Gmail reply sentiment classification.
+CareerRizz / GetJob.AI is a full-stack job intelligence and outreach platform combining **RAG-inspired hybrid retrieval**, **Dynamo-inspired caching + Hinted Handoff**, and **MapReduce-inspired batch ingestion**, paired with interactive browser demos (`/dynamo-demo`, `/mapreduce-demo`) and honest evaluation telemetry (`/evals`, `/metrics`).
+
+---
+
+## 🧭 What I Built vs What I Did NOT Build (Honesty Summary)
+
+| Paper / Concept | What I Built in Production Code | What I Did NOT Build (and Where the Demo Lives) |
+| :--- | :--- | :--- |
+| **RAG (Lewis et al. 2020)** | 300-token job chunking (`src/lib/retrieval.js`), Okapi BM25 + RRF + reranking (Top-K=5), English + Hindi/Hinglish normalization (`src/lib/hindi.js`), single-pass Top-5 prompt context with line-by-line `[0]`/`[1]` citation verification. | Did **NOT** train or serve BART seq2seq, nor compute true multi-passage generator-logprob marginalization (`P(y\|x) = sum_z P(z\|x)*P(y\|x,z)`). Production uses single-pass Top-5 prompting. |
+| **pgvector / Embeddings** | Supabase `pgvector` SQL migrations (`db/migrations/01_vector_init.sql`, `20240101001100_*`) and `pgvectorSearch()` RPC client (`src/lib/retrieval.js`) are **code-ready**. | Without `SUPABASE_URL` + `OPENAI_API_KEY` in the local environment, `pgvectorSearch()` transparently runs a **local 384-dim bi-encoder fallback** (explicitly labeled `local-384d-fallback` in UI & `/evals`). |
+| **LLM Evaluation & Latency** | `npm run eval` (`src/eval-cli.js`) measures 60 queries (20 Backend, 20 AI, 10 Mixed, 5 Adversarial, 5 Out-of-scope) across 120 local job listings, tracking Retrieval Recall@5 and local retrieval p50/p95 separately from LLM metrics. | When `OPENAI_API_KEY` is unset, **LLM Faithfulness** and **LLM E2E Latency** are reported as **`N/A (offline)`** — never fabricated from deterministic fallback templates. |
+| **Dynamo (DeCandia et al. 2007)** | SHA-256 query cache (`ttl: 600`, `X-Cache: HIT/MISS`), Hinted Handoff retry queue on LLM failure, sliding-window rate limiter, and append-only JSONL WAL (`src/lib/cache.js`, `src/lib/wal.js`). | Production does **NOT** run a multi-node consistent-hashing ring or vector clocks. Full interactive **Consistent Hashing Ring + Sloppy Quorum + Hinted Handoff + Vector Clocks** demo lives at **`/dynamo-demo`**. |
+| **MapReduce (Dean & Ghemawat 2004)** | Single-process Coordinator (`src/lib/ingest.js`) splitting listings into chunks of 100 (`Map` skills/salary/location, `Reduce` dedupe + rank) with crash reassignment to `worker2`. | Production does **NOT** run a distributed multi-machine cluster or GFS. Full interactive **3-Worker Fault-Tolerance & Task Reassignment** demo lives at **`/mapreduce-demo`**. |
+
+---
+
+## 🎤 If Interviewer Asks
+
+1. **Q: "Did you actually implement Lewis et al. (2020) BART marginalization and live pgvector?"**  
+   **A:** "No — in production we use **RAG-inspired** single-pass Top-5 prompting with strict line-level `[0]` citation verification, not BART seq2seq marginalization over generator logprobs. For vectors, the Supabase `pgvector` SQL and RPC path are wired in `src/lib/retrieval.js`, and when `SUPABASE_URL`/`OPENAI_API_KEY` are absent locally it transparently runs a 384-dim bi-encoder fallback (`local-384d-fallback`). Also, when the LLM is offline, `Evals` reports LLM Faithfulness and LLM E2E latency as `N/A` rather than mixing template fallback numbers with LLM metrics."
+2. **Q: "Where is Dynamo in this codebase — is it just a TTL cache?"**  
+   **A:** "Production uses a **Dynamo-inspired** SHA-256 cache (`ttl: 600`, `X-Cache: HIT/MISS`), append-only WAL, and a Hinted Handoff retry queue for failed LLM calls (`src/lib/cache.js`), because a single-server app doesn't need multi-node partitioning. To demonstrate the full consistent-hashing ring, sloppy quorum, hinted handoff sync, and vector clocks from DeCandia et al. (2007), I built an interactive 3-node simulator at `/dynamo-demo`."
+3. **Q: "Why single-process MapReduce instead of a real cluster?"**  
+   **A:** "For 1,000–2,000 job listings, splitting into chunks of 100 with worker-crash reassignment in `src/lib/ingest.js` gives deterministic fault tolerance without cluster overhead. The multi-worker state machine (kill a worker mid-chunk and watch the Coordinator reassign it) is interactive at `/mapreduce-demo`."
 
 ---
 
