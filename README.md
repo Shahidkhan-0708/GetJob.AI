@@ -1,4 +1,6 @@
-# ⚡ CareerRizz
+# ⚡ CareerRizz (GetJob.AI)
+
+**Live demo:** [get-jobai.vercel.app](https://get-jobai.vercel.app)
 
 > **Next-Gen Autonomous Job Search, AI Career Intelligence & Automated Outreach Engine**
 
@@ -179,7 +181,7 @@ REDIS_URL=redis://default:token@your-redis.upstash.io:6379
 ### 1. Clone & Install Dependencies
 
 ```bash
-git clone https://github.com/ShahidKhan-0708/CareerRizz.git
+git clone https://github.com/Shahidkhan-0708/GetJob.AI.git
 cd CareerRizz
 
 # Install root dependencies

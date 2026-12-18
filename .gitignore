@@ -26,3 +26,9 @@ college-outreach-n8n-workflow.json
 
 .vercel
 .env*
+
+# local agent/tooling state
+.freebuff/
+.reticle/
+.claude/
+!.env.example
