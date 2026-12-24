@@ -81,12 +81,6 @@ app.get(['/health', '/api/health'], (req, res) => {
     service: 'College Outreach Automation System V2',
     uptime: process.uptime(),
     timestamp: new Date().toISOString(),
-    config: {
-      dailySendLimit: config.outreach.dailySendLimit,
-      smtpHost: config.smtp.host,
-      senderEmail: config.smtp.fromEmail,
-      aiModel: config.ai.model,
-    },
   });
 });
 
