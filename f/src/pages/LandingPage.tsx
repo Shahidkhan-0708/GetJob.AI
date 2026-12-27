@@ -2,7 +2,7 @@ export function LandingPage() {
   return (
     <iframe
       src="/landing.html"
-      title="CareerRizz Hero"
+      title="GetJob.AI"
       className="fixed inset-0 w-screen h-screen border-none m-0 p-0 z-50 bg-[#0a0f14]"
       style={{
         position: 'fixed',

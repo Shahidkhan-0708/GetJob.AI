@@ -174,7 +174,7 @@ export function CandidateVaultPage() {
                 {testResult.answer || 'No matching knowledge chunk found in vault. Add relevant facts to your vault.'}
               </p>
               <p className="text-[10px] text-ink-dim uppercase tracking-wider pt-1">
-                Grounded in {testResult.matches.length} matching vault chunk(s)
+                Grounded in {(testResult.matches?.length ?? 0)} matching vault chunk(s)
               </p>
             </div>
           )}

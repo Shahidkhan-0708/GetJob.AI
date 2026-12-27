@@ -11,8 +11,8 @@ export const CampaignDetailPage: React.FC = () => {
   const { campaigns, outreach, loading, stats } = useApp()
 
   // Follow-up cadence from real backend config (FOLLOWUP_1_DAYS / FOLLOWUP_2_DAYS).
-  const f1 = stats?.config.followup1Days ?? 7
-  const f2 = stats?.config.followup2Days ?? 14
+  const f1 = stats?.config?.followup1Days ?? 7
+  const f2 = stats?.config?.followup2Days ?? 14
   // Backend cadence (followup.service.js): Email 1 → FU1 at +f1 → FU2 at
   // +f1+f2 (interval f2 after FU1) → auto-close.
   const SEQUENCE = [

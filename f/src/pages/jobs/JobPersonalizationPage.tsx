@@ -45,7 +45,7 @@ export function JobPersonalizationPage() {
       if (activeTab === 'cover_letter') {
         const result = await generateCoverLetter(selectedJob.id, selectedResume || undefined, tone || undefined)
         setCoverLetter(result.coverLetter)
-        setGeneratedFor({ job: `${result.job.title} @ ${result.job.company}`, resume: result.resume.filename })
+        setGeneratedFor({ job: `${result?.job?.title ?? 'Job'} @ ${result?.job?.company ?? ''}`, resume: result?.resume?.filename ?? '' })
       } else {
         const result = await generateAtsResume(selectedJob.id, selectedResume || undefined, resumeFormat)
         setAtsResult(result)

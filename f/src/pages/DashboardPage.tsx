@@ -25,8 +25,8 @@ export const DashboardPage: React.FC = () => {
   const enriched = profiles.filter(p => p.enrichmentCount > 0).length
   const personalized = profiles.filter(p => p.personalizationStatus != null).length
   const inReview = reviewQueue.length || stats?.reviewQueue || 0
-  const sent = stats?.outreach.sent ?? 0
-  const replied = stats?.outreach.replied ?? 0
+  const sent = stats?.outreach?.sent ?? 0
+  const replied = stats?.outreach?.replied ?? 0
 
   const stages = [
     { key: 'import', label: 'Imported', icon: stageIcon('import'), color: '#5B7DB1', value: contacts },

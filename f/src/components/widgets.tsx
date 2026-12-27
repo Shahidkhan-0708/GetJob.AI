@@ -13,10 +13,11 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useApp } from '@/lib/AppContext'
-import type { Personalization, IntegrationHealth } from '@/lib/api'
+import type { Personalization } from '@/lib/api'
 import { CountUp, GrowingBar, Pressable, RiseIn } from '@/components/motion'
 import { Card, SectionTitle, MonoLabel, Dial, StatusDot, Avatar, ScoreChip, EmptyState, initialsOf, Badge } from '@/components/ui'
 import { replyClassColors } from '@/lib/reply-colors'
+import { serviceHealthState } from '@/lib/normalize.js'
 
 /* ------------------------------------------------------------------ */
 /* Send window activity card (Console Rail hero)                       */
@@ -24,16 +25,23 @@ import { replyClassColors } from '@/lib/reply-colors'
 
 export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) => {
   const { stats, outreach } = useApp()
-  const sent = stats?.outreach.sent ?? 0
-  const cap = stats?.config.dailySendLimit ?? 0
+  // Canonical definitions (backend dashboard-stats): sentToday is the IST
+  // cap window, sentTotal is all-time. Never label the total "today".
+  const sentToday = stats?.outreach?.sentToday ?? 0
+  const sentTotal = stats?.outreach?.sentTotal ?? stats?.outreach?.sent ?? 0
+  const cap = stats?.config?.dailySendLimit ?? 0
   const queued = stats?.reviewQueue ?? 0
 
-  // Real hourly send distribution from outreach rows (sent_at), 09:00–17:00 slots.
+  // Hourly distribution for TODAY (IST) only, 09:00–17:00 slots, so peak
+  // hour and the chart describe the same window as the cap number.
   const hourly = useMemo(() => {
     const buckets = Array.from({ length: 9 }, () => 0)
+    const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10)
     for (const r of outreach) {
       if (!r.sent_at) continue
-      const h = new Date(r.sent_at).getHours()
+      const ist = new Date(new Date(r.sent_at).getTime() + 5.5 * 3600 * 1000)
+      if (ist.toISOString().slice(0, 10) !== todayIst) continue
+      const h = ist.getUTCHours()
       if (h >= 9 && h <= 17) buckets[h - 9] += 1
     }
     const max = Math.max(...buckets, 0)
@@ -43,8 +51,8 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
   // Two different concepts, never conflated:
   //   configured capacity  = what the backend CAN do (concurrency × rate)
   //   measured pace        = what it actually DID (real sent_at rows)
-  const delaySec = (stats?.config.sendDelayMs ?? 2000) / 1000
-  const concurrency = stats?.config.smtpConcurrency ?? 1
+  const delaySec = (stats?.config?.sendDelayMs ?? 2000) / 1000
+  const concurrency = stats?.config?.smtpConcurrency ?? 1
   const capacityPerHour = Math.max(1, Math.round((3600 / delaySec) * concurrency))
 
   // Real derived stats from outreach rows.
@@ -53,10 +61,14 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
     [outreach]
   )
   const peak = hourly.max > 0 ? Math.max(...hourly.buckets.map((n, i) => (n === hourly.max ? i : -1))) : -1
+  // Avg gap measured inside the last 24h only — an all-time gap beside a
+  // 24h pace number reads as a contradiction.
   const gaps = useMemo(() => {
+    const cutoff = Date.now() - 24 * 3600 * 1000
+    const recent = sentTimes.filter(t => new Date(t).getTime() >= cutoff)
     const g: number[] = []
-    for (let i = 1; i < sentTimes.length; i++) {
-      g.push(new Date(sentTimes[i]).getTime() - new Date(sentTimes[i - 1]).getTime())
+    for (let i = 1; i < recent.length; i++) {
+      g.push(new Date(recent[i]).getTime() - new Date(recent[i - 1]).getTime())
     }
     return g
   }, [sentTimes])
@@ -74,9 +86,9 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
         <div className="shrink-0">
           <MonoLabel>Send window</MonoLabel>
           <p className="font-display font-light text-[64px] leading-none text-ink mt-2">
-            <CountUp to={sent} duration={1500} delay={300} />
+            <CountUp to={sentToday} duration={1500} delay={300} />
           </p>
-          <p className="font-mono text-[12px] text-ink-dim mt-1">/{cap} sent today</p>
+          <p className="font-mono text-[12px] text-ink-dim mt-1">/{cap} sent today (IST) · {sentTotal} all time</p>
           <span className="inline-flex items-center gap-1.5 mt-3 rounded-full recessed-sm px-3 py-1.5 font-mono text-[11px] text-sage-ink font-medium">
             <ArrowUp className="h-[9px] w-[9px]" /> +{queued} queued
           </span>
@@ -129,16 +141,16 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
             <PacingRow label="Configured capacity" value={`up to ${capacityPerHour}/hr`} sub={`${concurrency} parallel · ${delaySec}s min delay`} color="#E8A552" />
             <PacingRow
               label="Measured pace"
-              value={measuredPace24h > 0 ? `${measuredPace24h} in 24h` : 'no sends yet'}
-              sub={avgGapSec != null ? `${avgGapSec}s avg gap` : 'no timing data'}
+              value={sentTotal > 0 ? `${measuredPace24h} in last 24h` : 'no sends yet'}
+              sub={avgGapSec != null ? `${avgGapSec}s avg gap (24h)` : measuredPace24h > 0 ? 'single send in 24h' : 'no sends in last 24h'}
               color="#5B7DB1"
             />
           </div>
 
           {/* stats row — real derived values */}
           <div className="flex items-center justify-between mt-6 pt-4 border-t border-fainter">
-            <MiniStat label="peak hour" value={peak >= 0 ? `${String(peak + 9).padStart(2, '0')}:00 · ${hourly.max} sent` : '—'} tone="#4a4239" />
-            <MiniStat label="avg gap" value={avgGapSec != null ? `${avgGapSec}s` : '—'} tone="#4a4239" />
+            <MiniStat label="peak hour today" value={peak >= 0 ? `${String(peak + 9).padStart(2, '0')}:00 IST · ${hourly.max} sent` : '—'} tone="#4a4239" />
+            <MiniStat label="avg gap (24h)" value={avgGapSec != null ? `${avgGapSec}s` : '—'} tone="#4a4239" />
             <MiniStat label="bounces" value={String(bounces)} tone={bounces > 0 ? '#C4715A' : '#4a4239'} />
             <MiniStat label="last send" value={lastSent ? new Date(lastSent).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} tone="#4a4239" />
           </div>
@@ -171,12 +183,12 @@ const MiniStat: React.FC<{ label: string; value: string; tone: string }> = ({ la
 
 export const DialCards: React.FC<{ className?: string }> = ({ className }) => {
   const { stats } = useApp()
-  const sent = stats?.outreach.sent ?? 0
-  const replied = stats?.outreach.replied ?? 0
+  const sent = stats?.outreach?.sent ?? 0
+  const replied = stats?.outreach?.replied ?? 0
   // Delivery comes from the backend's canonical computation (one query, rates
   // clamped, delivered <= sent enforced). The UI never re-derives it locally,
   // so an impossible "3 of 2 delivered / 150%" can never reach the screen.
-  const d = stats?.outreach.delivery
+  const d = stats?.outreach?.delivery
   const delivered = d?.delivered ?? 0
   const deliveryPct = d?.deliveryRate ?? 0
   const replyPct = d?.replyRate ?? (sent > 0 ? Math.round((replied / sent) * 100) : 0)
@@ -188,7 +200,7 @@ export const DialCards: React.FC<{ className?: string }> = ({ className }) => {
           <div>
             <p className="font-display text-[16px] text-ink">Delivery</p>
             <p className="font-mono text-[11px] text-faint mt-1">
-              {delivered} of {sent} sent confirmed delivered
+              {delivered} of {sent} sent delivered (replies count as delivered)
             </p>
           </div>
         </Card>
@@ -227,13 +239,17 @@ export const PipelineStack: React.FC<{ stages: StageDatum[]; className?: string 
           <SectionTitle>Pipeline stack</SectionTitle>
           <p className="text-[13px] text-faint mt-0.5">{stages.length} stages · live from API</p>
         </div>
-        <MonoLabel>drop-off</MonoLabel>
+        <MonoLabel>change vs previous</MonoLabel>
       </div>
       <div className="flex flex-col gap-3.5">
         {stages.map((s, i) => {
-          const pct = Math.max(1, Math.round((s.value / max) * 100))
+          // Bar scaled to the largest stage; zero stays visibly empty,
+          // non-zero gets a minimum visible sliver.
+          const pct = s.value > 0 ? Math.max(3, Math.round((s.value / max) * 100)) : 0
           const prev = i > 0 ? stages[i - 1].value : 0
-          const drop = i === 0 ? '—' : prev > 0 ? `${Math.round(((s.value - prev) / prev) * 100)}%` : '—'
+          // Change vs previous stage; undefined when previous is 0
+          // (never a misleading -100% / +infinity).
+          const drop = i === 0 || prev === 0 ? '—' : `${Math.round(((s.value - prev) / prev) * 100)}%`
           return (
             <div key={s.key} className="mix flex items-center gap-4">
               <span
@@ -583,14 +599,8 @@ const HEALTH_SERVICES = [
   { name: 'Apify (LinkedIn)', key: 'apify' },
 ]
 
-function healthState(key: string, int?: Record<string, boolean> | null, health?: Record<string, IntegrationHealth> | null) {
-  const h = health?.[key]
-  if (h) return { status: h.status as 'connected' | 'configured' | 'not_configured' | 'error', detail: h.detail }
-  const cfg = int?.[key]
-  return cfg
-    ? { status: 'configured' as const, detail: 'credentials present — health check not run' }
-    : { status: 'not_configured' as const, detail: 'not configured' }
-}
+// Undefined integrations/health degrade to not_configured, never throw.
+const healthState = serviceHealthState
 
 const healthDotColor = (status: string) =>
   status === 'connected' ? '#7FB069' : status === 'error' ? '#C4715A' : status === 'configured' ? '#E8A552' : '#c2b8ab'
@@ -598,11 +608,11 @@ const healthDotColor = (status: string) =>
 const healthLabelColor = (status: string) =>
   status === 'connected' ? '#5d7a4e' : status === 'error' ? '#a4503a' : status === 'configured' ? '#b8763a' : '#8a8178'
 
-const healthLabel = (status: string) => status.replace('_', ' ')
+const healthLabel = (status: string) => String(status || 'not_configured').replace('_', ' ')
 
 export const ServiceHealth: React.FC<{ className?: string }> = ({ className }) => {
   const { stats, health } = useApp()
-  const int = stats?.config.integrations
+  const int = stats?.config?.integrations ?? null
   return (
     <div className={cn('recessed rounded-[16px] p-4 flex flex-col gap-2.5', className)}>
       {HEALTH_SERVICES.map(s => {
@@ -625,8 +635,8 @@ export const ServiceHealth: React.FC<{ className?: string }> = ({ className }) =
 /* status breakdown bars (used on outreach page) */
 export const StatusBreakdown: React.FC<{ className?: string }> = ({ className }) => {
   const { stats } = useApp()
-  const byStatus = Object.entries(stats?.outreach.byStatus || {}).sort((a, b) => b[1] - a[1])
-  const total = stats?.outreach.total ?? 0
+  const byStatus = Object.entries(stats?.outreach?.byStatus || {}).sort((a, b) => b[1] - a[1])
+  const total = stats?.outreach?.total ?? 0
   return (
     <Card className={className}>
       <SectionTitle>Status breakdown</SectionTitle>

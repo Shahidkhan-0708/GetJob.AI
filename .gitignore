@@ -8,7 +8,8 @@ f/dist/
 frontend/dist/
 .DS_Store
 logs/
-scripts/
+scripts/*
+!scripts/benchmark_ingestion.mjs
 .kombai/
 OpenKombai/
 test-qa/

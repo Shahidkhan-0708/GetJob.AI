@@ -18,8 +18,9 @@ export function requireWebhookSecret(req, res, next) {
   const expected = config.security.webhookSecret;
 
   const a = Buffer.from(String(provided));
-  const b = Buffer.from(String(expected));
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+  const b = Buffer.from(String(expected || ''));
+  // An unset secret must never match an absent header (empty === empty).
+  if (!expected || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     logger.warn('Rejected webhook event with missing/invalid secret', { ip: req.ip });
     return res.status(401).json({ error: 'Unauthorized — missing or invalid webhook secret (x-webhook-secret header or ?secret= param).' });
   }

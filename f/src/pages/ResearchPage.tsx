@@ -91,7 +91,7 @@ export const ResearchPage: React.FC = () => {
           const res = await getResearchStatus()
           setJobs(prev => {
             const next = { ...prev }
-            for (const j of res.jobs) next[j.profileId] = j
+            for (const j of (Array.isArray(res?.jobs) ? res.jobs : [])) next[j.profileId] = j
             return next
           })
         } catch {
@@ -151,7 +151,7 @@ export const ResearchPage: React.FC = () => {
       const st = await getResearchStatus()
       setJobs(prev => {
         const next = { ...prev }
-        for (const j of st.jobs) next[j.profileId] = j
+        for (const j of (Array.isArray(st?.jobs) ? st.jobs : [])) next[j.profileId] = j
         return next
       })
     } catch (err) {

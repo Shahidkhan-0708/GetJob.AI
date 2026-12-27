@@ -1,6 +1,8 @@
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { useAuth } from './AuthContext'
 import { supabase } from './supabase'
+import { fetchWithTimeout, withTimeout, PROFILE_FETCH_TIMEOUT_MS } from './async-state.js'
+import { normalizeProfile } from './normalize.js'
 
 export type ModuleName = 'outreach' | 'job_search'
 export type WorkspaceName = 'outreach' | 'job_search'
@@ -16,6 +18,7 @@ interface UserProfileState {
   profile: UserProfile | null
   loading: boolean
   error: string | null
+  retry: () => Promise<void>
   switchWorkspace: (workspace: WorkspaceName) => Promise<void>
   hasModule: (module: ModuleName) => boolean
 }
@@ -23,26 +26,31 @@ interface UserProfileState {
 const UserProfileContext = createContext<UserProfileState | undefined>(undefined)
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) || '').replace(/\/$/, '')
 
-// Default profile when backend is unreachable — default to owner access with both modules enabled.
-const DEFAULT_PROFILE: UserProfile = {
-  role: 'owner',
-  enabled_modules: ['outreach', 'job_search'],
-  active_workspace: 'outreach',
-}
+const PROFILE_UNAVAILABLE =
+  'Your permissions could not be loaded. The backend may be unreachable — retry, or sign out and back in.'
+
 
 export function UserProfileProvider({ children }: { children: ReactNode }) {
   const { user, getAccessToken } = useAuth()
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Sequence number so a slow, superseded fetch cannot overwrite a newer
+  // result (or resurrect the loading state after a terminal error).
+  const requestSeq = useRef(0)
 
   const fetchProfile = useCallback(async () => {
+    const seq = ++requestSeq.current
+    const isCurrent = () => requestSeq.current === seq
+
     if (!user) {
       setProfile(null)
+      setError(null)
       setLoading(false)
       return
     }
 
+    setLoading(true)
     try {
       const token = getAccessToken()
       const headers: Record<string, string> = {}
@@ -52,67 +60,68 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
         headers['x-bypass-auth'] = 'true'
       }
 
-      const res = await fetch(`${API_BASE}/api/user/profile`, { headers })
+      // Every attempt is deadline-bounded: a hung backend must reach a
+      // terminal error state, never an indefinite "Checking permissions…".
+      const attempts: Array<() => Promise<UserProfile | null>> = [
+        async () => {
+          const res = await fetchWithTimeout(
+            fetch,
+            `${API_BASE}/api/user/profile`,
+            { headers },
+            PROFILE_FETCH_TIMEOUT_MS
+          )
+          if (!res.ok) return null
+          const data = await res.json().catch(() => null)
+          return normalizeProfile(data?.profile)
+        },
+        async () => {
+          const { data } = await withTimeout(
+            supabase
+              .from('user_profiles')
+              .select('role, enabled_modules, active_workspace')
+              .eq('user_id', user.id)
+              .maybeSingle(),
+            PROFILE_FETCH_TIMEOUT_MS,
+            'Profile lookup timed out'
+          )
+          return normalizeProfile(data)
+        },
+        async () => {
+          const res = await fetchWithTimeout(
+            fetch,
+            `${API_BASE}/api/auth/profile`,
+            { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+            PROFILE_FETCH_TIMEOUT_MS
+          )
+          if (!res.ok) return null
+          const data = await res.json().catch(() => null)
+          return normalizeProfile(data?.profile)
+        },
+      ]
 
-      if (!res.ok) {
-        // Fallback 1: try direct Supabase query
+      for (const attempt of attempts) {
         try {
-          const { data: directProfile } = await supabase
-            .from('user_profiles')
-            .select('role, enabled_modules, active_workspace')
-            .eq('user_id', user.id)
-            .maybeSingle()
-
-          if (directProfile) {
-            setProfile(directProfile as UserProfile)
+          const result = await attempt()
+          if (!isCurrent()) return
+          if (result) {
+            setProfile(result)
             setError(null)
             return
           }
         } catch {
-          // Fall through to auth endpoint
+          // Try the next source; total failure is handled below.
+          if (!isCurrent()) return
         }
-
-        // Fallback 2: try the auth endpoint
-        try {
-          const fallback = await fetch(`${API_BASE}/api/auth/profile`, {
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-          })
-          if (fallback.ok) {
-            const data = await fallback.json()
-            setProfile(data.profile)
-            setError(null)
-          } else {
-            setProfile(DEFAULT_PROFILE)
-          }
-        } catch {
-          setProfile(DEFAULT_PROFILE)
-        }
-      } else {
-        const data = await res.json()
-        setProfile(data.profile)
-        setError(null)
       }
-    } catch (err) {
-      console.warn('Failed to fetch user profile, checking Supabase directly:', err)
-      try {
-        const { data: directProfile } = await supabase
-          .from('user_profiles')
-          .select('role, enabled_modules, active_workspace')
-          .eq('user_id', user.id)
-          .maybeSingle()
 
-        if (directProfile) {
-          setProfile(directProfile as UserProfile)
-          setError(null)
-          return
-        }
-      } catch {
-        // use default profile
+      // Never silently grant modules: an unconfirmed profile is an
+      // explicit permissions-unavailable state, not a default owner.
+      if (isCurrent()) {
+        setProfile(null)
+        setError(PROFILE_UNAVAILABLE)
       }
-      setProfile(DEFAULT_PROFILE)
-      setError((err as Error).message)
     } finally {
-      setLoading(false)
+      if (isCurrent()) setLoading(false)
     }
   }, [user, getAccessToken])
 
@@ -132,11 +141,16 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const res = await fetch(`${API_BASE}/api/user/workspace`, {
-        method: 'PUT',
-        headers,
-        body: JSON.stringify({ workspace }),
-      })
+      const res = await fetchWithTimeout(
+        fetch,
+        `${API_BASE}/api/user/workspace`,
+        {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({ workspace }),
+        },
+        PROFILE_FETCH_TIMEOUT_MS
+      )
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -153,11 +167,13 @@ export function UserProfileProvider({ children }: { children: ReactNode }) {
   const hasModule = useCallback((module: ModuleName): boolean => {
     if (!profile) return false
     if (profile.role === 'owner') return true
-    return profile.enabled_modules.includes(module)
+    return Array.isArray(profile.enabled_modules) && profile.enabled_modules.includes(module)
   }, [profile])
 
   return (
-    <UserProfileContext.Provider value={{ profile, loading, error, switchWorkspace, hasModule }}>
+    <UserProfileContext.Provider
+      value={{ profile, loading, error, retry: fetchProfile, switchWorkspace, hasModule }}
+    >
       {children}
     </UserProfileContext.Provider>
   )

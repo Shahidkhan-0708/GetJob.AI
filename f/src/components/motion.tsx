@@ -21,8 +21,12 @@ export function useCountUp(target: number, opts: { duration?: number; delay?: nu
       }
       raf.current = requestAnimationFrame(tick)
     }, delay)
+    // rAF is throttled/paused in background tabs; the counter must still
+    // land on the real value, never sit at 0 beside correct text.
+    const settle = window.setTimeout(() => setValue(target), delay + duration + 50)
     return () => {
       window.clearTimeout(timer)
+      window.clearTimeout(settle)
       cancelAnimationFrame(raf.current)
     }
   }, [target, duration, delay])
@@ -107,8 +111,13 @@ export const GrowingBar: React.FC<{
 }> = ({ width, color = '#E8A552', height = 'h-full', delay = 300, className = '' }) => {
   const [w, setW] = useState(0)
   useEffect(() => {
-    const t = window.setTimeout(() => setW(width), delay)
-    return () => window.clearTimeout(t)
+    const t = window.setTimeout(() => setW(width), Math.min(delay, 120))
+    // Guarantee the final width even if timers/transition are throttled.
+    const settle = window.setTimeout(() => setW(width), Math.min(delay, 120) + 650)
+    return () => {
+      window.clearTimeout(t)
+      window.clearTimeout(settle)
+    }
   }, [width, delay])
   return (
     <div className={`bar-grow h-full rounded-full ${height} ${className}`} style={{ width: `${w}%`, background: color }} />

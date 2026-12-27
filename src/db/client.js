@@ -9,6 +9,12 @@ if (typeof globalThis.WebSocket === 'undefined') {
 
 let supabaseInstance = null;
 
+// Test seam: API tests inject an in-memory fake so routes run in-process
+// without a live Supabase. Production code never calls this.
+export function setSupabaseClientForTests(client) {
+  supabaseInstance = client;
+}
+
 export function getSupabaseClient() {
   if (supabaseInstance) return supabaseInstance;
 
@@ -25,18 +31,33 @@ export function getSupabaseClient() {
 }
 
 function createMockSupabase() {
+  // Chainable, thenable query builder: every filter/modifier returns the
+  // builder, terminal calls resolve to an empty result. Keeps unit tests
+  // and local runs without Supabase credentials from crashing on shapes
+  // like .select().eq().maybeSingle().
+  const builder = () => {
+    const query = {
+      select: () => query,
+      insert: () => query,
+      update: () => query,
+      upsert: () => query,
+      delete: () => query,
+      eq: () => query,
+      neq: () => query,
+      in: () => query,
+      is: () => query,
+      lte: () => query,
+      gte: () => query,
+      order: () => query,
+      limit: () => query,
+      single: async () => ({ data: null, error: null }),
+      maybeSingle: async () => ({ data: null, error: null }),
+      then: (resolve, reject) => Promise.resolve({ data: [], error: null }).then(resolve, reject),
+    };
+    return query;
+  };
   return {
-    from: () => ({
-      select: () => ({
-        eq: () => ({ single: async () => ({ data: null, error: null }), data: [], error: null }),
-        in: async () => ({ data: [], error: null }),
-        is: async () => ({ data: [], error: null }),
-        lte: async () => ({ data: [], error: null }),
-        limit: async () => ({ data: [], error: null }),
-      }),
-      insert: async () => ({ data: [], error: null }),
-      update: async () => ({ data: [], error: null }),
-      upsert: async () => ({ data: [], error: null }),
-    }),
+    from: () => builder(),
+    rpc: async () => ({ data: [], error: null }),
   };
 }

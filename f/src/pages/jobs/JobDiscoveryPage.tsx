@@ -159,7 +159,7 @@ export function JobDiscoveryPage() {
     try {
       const result = await researchJob(job.id)
       if (result.job) {
-        setJobs(prev => prev.map(j => j.id === job.id ? { ...j, notes: result.job.notes } : j))
+        setJobs(prev => prev.map(j => j.id === job.id ? { ...j, notes: result?.job?.notes ?? j.notes } : j))
       }
     } catch { /* empty */ }
     setResearchingId(null)

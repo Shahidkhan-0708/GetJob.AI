@@ -37,7 +37,7 @@ export const PersonalizationPage: React.FC = () => {
             Each profile gets a single evidence-cited draft, generated from its enrichment facts. Drafts land in the
             review queue — approve, reject, or edit before anything is sent.
           </p>
-          <MonoLabel>model · {stats?.config.aiModel || '—'}</MonoLabel>
+          <MonoLabel>model · {stats?.config?.aiModel || '—'}</MonoLabel>
           {reviewQueue.length === 0 ? (
             <EmptyState title="Nothing pending" hint="Generated drafts land in the review queue with evidence & confidence." />
           ) : (

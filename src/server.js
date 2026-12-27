@@ -26,6 +26,7 @@ import { webhookRouter } from './webhooks/email-events.js';
 import { requireApiKey } from './middleware/api-key.js';
 import { requireAuth } from './middleware/supabase-auth.js';
 import { requireModule, attachUserProfile } from './middleware/rbac.js';
+import { securityHeaders, corsAllowlist, rateLimit, cacheControl } from './middleware/security.js';
 
 // API Routers
 import { authRouter } from './routes/auth.routes.js';
@@ -45,9 +46,22 @@ import { scheduleCleanupStaleClaimsJob } from './jobs/cleanup-stale-claims.job.j
 import { scheduleImportJob } from './jobs/import.job.js';
 import { schedulePersonalizationJob } from './jobs/personalization.job.js';
 import { scheduleJobAutopilot } from './jobs/job-autopilot.job.js';
+import { scheduleIngestionWorker } from './jobs/ingestion-worker.job.js';
 
 const app = express();
-app.use(express.json());
+app.disable('x-powered-by');
+// One proxy hop (Vercel/Heroku) so req.ip is the client IP for rate limiting.
+app.set('trust proxy', 1);
+app.use(securityHeaders);
+app.use(cacheControl);
+app.use(corsAllowlist);
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+// Baseline abuse limits. Auth and manual triggers are tighter; webhooks get
+// a higher ceiling because email providers burst.
+app.use('/api', rateLimit({ max: 600 }));
+app.use('/auth', rateLimit({ max: 60 }));
+app.use('/webhooks', rateLimit({ max: 1200 }));
 
 // Serve the built React frontend when available. Prefer the V2 redesign
 // (f/dist); fall back to the earlier React build (frontend/dist); otherwise
@@ -96,7 +110,15 @@ app.use('/api/auth', authRouter);
 // Diagnostic endpoint — must be behind the admin key like every other /api route.
 app.get('/api/test/gmail', requireAuth, testGmail);
 
-app.get('/auth/google', (req, res) => {
+// OAuth setup pages can reveal a refresh token, so they are opt-in only
+// (ENABLE_GMAIL_OAUTH_SETUP=true for a one-time setup session).
+function requireOauthSetupEnabled(req, res, next) {
+  if (!config.enableGmailOauthSetup) return res.status(404).send('Not found');
+  res.setHeader('Cache-Control', 'no-store');
+  return next();
+}
+
+app.get('/auth/google', requireOauthSetupEnabled, (req, res) => {
 
   try {
     const url = generateAuthUrl();
@@ -107,7 +129,7 @@ app.get('/auth/google', (req, res) => {
   }
 });
 
-app.get('/auth/google/callback', async (req, res) => {
+app.get('/auth/google/callback', requireOauthSetupEnabled, async (req, res) => {
   const { code } = req.query;
   if (!code) {
     return res.status(400).send('Missing authorization code');
@@ -171,10 +193,10 @@ app.use('/webhooks', webhookRouter);
 // API Routers (Import, Personalization, Review, Bulk, Data)
 // Outreach module — gated by requireModule('outreach')
 // ----------------------------------------------------
-app.use('/api', requireModule('outreach'), importRouter);
-app.use('/api', requireModule('outreach'), personalizationRouter);
-app.use('/api', requireModule('outreach'), dashboardRouter);
-app.use('/api', requireModule('outreach'), alumniRouter);
+app.use('/api', requireAuth, requireModule('outreach'), importRouter);
+app.use('/api', requireAuth, requireModule('outreach'), personalizationRouter);
+app.use('/api', requireAuth, requireModule('outreach'), dashboardRouter);
+app.use('/api', requireAuth, requireModule('outreach'), alumniRouter);
 
 // User-scoped third-party connections shared by both workspaces.
 app.use('/api', composioRouter);
@@ -333,6 +355,26 @@ app.post('/api/leads', requireAuth, async (req, res) => {
   }
 });
 
+// JSON 404 for unknown API routes + central error handler (no stack leaks).
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: 'Not Found', message: `No route for ${req.method} ${req.path}` });
+});
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') {
+    return res.status(413).json({ error: 'Payload Too Large', message: 'Request body exceeds the 1mb limit.' });
+  }
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Bad Request', message: 'Request body is not valid JSON.' });
+  }
+  logger.error('Unhandled error:', { error: err.message, path: req.path });
+  return res.status(err.status || 500).json({
+    error: 'Internal Server Error',
+    message: config.isProduction ? 'Something went wrong.' : err.message,
+  });
+});
+
 // Export app for serverless wrappers and testing
 export { app };
 export default app;
@@ -351,16 +393,7 @@ if (!isServerless) {
   scheduleImportJob();
   schedulePersonalizationJob();
   scheduleJobAutopilot();
-
-  if (config.env === 'production') {
-    const usingDefaults = [];
-    if (config.security.adminApiKey === 'dev_admin_key_123') usingDefaults.push('ADMIN_API_KEY');
-    if (config.security.unsubscribeJwtSecret === 'super_secret_unsubscribe_jwt_key') usingDefaults.push('UNSUBSCRIBE_JWT_SECRET');
-    if (config.security.webhookSecret === 'webhook_secret_key') usingDefaults.push('WEBHOOK_SECRET');
-    if (usingDefaults.length > 0) {
-      logger.warn(`SECURITY: production is running with default secrets (${usingDefaults.join(', ')}). Set strong random values in .env.`);
-    }
-  }
+  scheduleIngestionWorker();
 
   app.listen(config.port, '0.0.0.0', () => {
     logger.info(`=======================================================`);

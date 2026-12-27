@@ -105,7 +105,7 @@ export async function getRecentReplies(afterTimestampDate = null) {
     return replyDetails.filter(Boolean);
   } catch (err) {
     if (err.message === 'invalid_grant' || err.code === 400 || err.code === 401) {
-      logger.error('Error fetching recent Gmail replies: Gmail OAuth token expired or revoked (invalid_grant). Please visit http://localhost:5000/auth/google to obtain a fresh refresh token.', { error: err.message });
+      logger.error('Error fetching recent Gmail replies: Gmail OAuth token expired or revoked (invalid_grant). Reconnect Gmail (Settings shows the reconnect path; OAuth setup is opt-in via ENABLE_GMAIL_OAUTH_SETUP).', { error: err.message });
     } else {
       logger.error('Error fetching recent Gmail replies:', { error: err.message });
     }

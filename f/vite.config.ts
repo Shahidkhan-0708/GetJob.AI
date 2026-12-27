@@ -30,6 +30,12 @@ function landingPagePlugin(): Plugin {
 }
 
 export default defineConfig({
+  // NEXT_PUBLIC_ is included so the public Supabase URL/anon key synced by
+  // Vercel's Supabase integration reach the bundle. This exposes only
+  // variables with those two prefixes; server variables such as
+  // SUPABASE_SERVICE_ROLE_KEY and POSTGRES_* match neither prefix and
+  // stay out of the browser build.
+  envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
   plugins: [landingPagePlugin(), react(), tailwindcss()],
   resolve: {
     alias: {
