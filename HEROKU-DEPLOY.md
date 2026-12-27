@@ -58,15 +58,16 @@ heroku config:set SMTP_CONCURRENCY=1
 heroku config:set PERSONALIZATION_CONCURRENCY=5
 ```
 
-## 3. Build frontend with API key
+## 3. Frontend auth (no embedded keys)
 
-Before deploying, build the frontend with your admin key embedded:
+Never embed the admin key in the frontend bundle — anything `VITE_`-prefixed
+ships to every browser visitor. The console in `f/` authenticates with a
+Supabase JWT; `ADMIN_API_KEY` stays server-side for cron/manual triggers.
+Build with only the public Supabase values:
 
 ```bash
-cd f && VITE_ADMIN_API_KEY=your-admin-api-key npm run build && cd ..
+cd f && VITE_SUPABASE_URL=https://your-project.supabase.co VITE_SUPABASE_ANON_KEY=your-anon-key npm run build
 ```
-
-The `VITE_ADMIN_API_KEY` must match the `ADMIN_API_KEY` you set above.
 
 ## 4. Deploy
 
@@ -101,9 +102,10 @@ In the **Supabase SQL Editor**, run each file from `db/migrations/` in order.
 
 ## 7. Gmail OAuth (first-time setup)
 
-1. Visit `https://your-app-name.herokuapp.com/auth/google`
-2. Authorize with your Gmail account
-3. Copy the refresh token
+1. Temporarily set `ENABLE_GMAIL_OAUTH_SETUP=true` (setup pages are off by default)
+2. Visit `https://your-app-name.herokuapp.com/auth/google`
+3. Authorize with your Gmail account and copy the refresh token
+4. Unset `ENABLE_GMAIL_OAUTH_SETUP` again
 4. Set it: `heroku config:set GMAIL_REFRESH_TOKEN=the-token`
 
 ## Troubleshooting
@@ -113,11 +115,11 @@ In the **Supabase SQL Editor**, run each file from `db/migrations/` in order.
 heroku logs --tail
 ```
 Common causes:
-- Missing env vars (the app doesn't fail fast — check logs for runtime errors)
+- Missing/short production secrets — the app now fails fast at startup and names the missing variables in the log
 - `SUPABASE_SERVICE_KEY` or `OPENAI_API_KEY` not set
 
 ### Frontend not loading
-- Make sure you built with `VITE_ADMIN_API_KEY` set
+- Make sure you built with `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` set and are logged in (JWT auth)
 - Check `heroku logs` for static file serving errors
 
 ### Memory errors during OCR

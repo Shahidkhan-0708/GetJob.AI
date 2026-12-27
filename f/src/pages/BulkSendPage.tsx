@@ -24,16 +24,16 @@ export const BulkSendPage: React.FC = () => {
     return c != null && c >= 0.8
   }).length
   const lowConfidence = total - highConfidence
-  const cap = stats?.config.dailySendLimit ?? 0
-  const sentToday = stats?.outreach.sent ?? 0
+  const cap = stats?.config?.dailySendLimit ?? 0
+  const sentToday = stats?.outreach?.sentToday ?? 0
   const remaining = Math.max(0, cap - sentToday)
   const dispatchable = Math.min(total, remaining)
-  const delaySec = (stats?.config.sendDelayMs ?? 2000) / 1000
-  const concurrency = stats?.config.smtpConcurrency ?? 1
+  const delaySec = (stats?.config?.sendDelayMs ?? 2000) / 1000
+  const concurrency = stats?.config?.smtpConcurrency ?? 1
   // Theoretical ceiling, not measured throughput — labeled as such.
   const capacityPerHour = Math.max(1, Math.round((3600 / delaySec) * concurrency))
   const minutes = Math.ceil((dispatchable / capacityPerHour) * 60)
-  const smtpConfigured = !!stats?.config.integrations?.smtp
+  const smtpConfigured = !!stats?.config?.integrations?.smtp
 
   // The backend approves every pending draft (human decisions already made on
   // the Review page); the dispatch itself is capped by the daily send limit.

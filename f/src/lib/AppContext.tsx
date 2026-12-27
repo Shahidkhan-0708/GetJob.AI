@@ -45,6 +45,7 @@ import {
   fallbackReviewQueue,
   fallbackBulkProgress,
 } from './fallback-data';
+import { normalizeStats, normalizeHealth, normalizeRows, normalizeBulkProgress } from './normalize.js';
 
 interface AppContextType {
   loading: boolean;
@@ -68,8 +69,9 @@ interface AppContextType {
   bulkProgress: Record<string, number> | null;
   selectedCampaign: string;
   setSelectedCampaign: (id: string) => void;
-  // refresh
-  refresh: () => Promise<void>;
+  // refresh — pass resetRetries for a manual retry after auto-retry
+  // exhaustion, so the backoff schedule starts over.
+  refresh: (opts?: { resetRetries?: boolean }) => Promise<void>;
   refreshReviewQueue: () => Promise<void>;
   // actions
   uploadAndQueueImport: (file: File, fileType?: string) => Promise<string>;
@@ -106,7 +108,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [bulkProgress, setBulkProgress] = useState<Record<string, number> | null>(null);
   const [selectedCampaign, setSelectedCampaign] = useState<string>('');
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (opts?: { resetRetries?: boolean }) => {
+    if (opts?.resetRetries) {
+      retryCountRef.current = 0;
+      setRetryCount(0);
+    }
     try {
       // Use allSettled so one failed endpoint doesn't kill all the others.
       const [statsR, healthR, campsR, contactsR, outreachR, repliesR, profilesR, jobsR, reviewR, bulkR] =
@@ -126,16 +132,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const ok = <T,>(r: PromiseSettledResult<T>, fallback: T): T =>
         r.status === 'fulfilled' ? r.value : fallback;
 
-      const s = ok(statsR, fallbackStats);
-      const h = ok(healthR, fallbackHealth);
-      const c = ok(campsR, fallbackCampaigns);
-      const co = ok(contactsR, fallbackContacts);
-      const o = ok(outreachR, fallbackOutreach);
-      const r = ok(repliesR, fallbackReplies);
-      const p = ok(profilesR, fallbackProfiles);
-      const j = ok(jobsR, fallbackImportJobs);
-      const q = ok(reviewR, fallbackReviewQueue);
-      const bp = ok(bulkR, fallbackBulkProgress);
+      const s = normalizeStats(ok(statsR, fallbackStats));
+      const h = normalizeHealth(ok(healthR, fallbackHealth));
+      const c = normalizeRows(ok(campsR, fallbackCampaigns));
+      const co = normalizeRows(ok(contactsR, fallbackContacts));
+      const o = normalizeRows(ok(outreachR, fallbackOutreach));
+      const r = normalizeRows(ok(repliesR, fallbackReplies));
+      const p = normalizeRows(ok(profilesR, fallbackProfiles));
+      const j = normalizeRows(ok(jobsR, fallbackImportJobs));
+      const q = normalizeRows(ok(reviewR, fallbackReviewQueue));
+      const bp = normalizeBulkProgress(ok(bulkR, fallbackBulkProgress));
 
       setStats(s);
       setHealth(h);
@@ -181,7 +187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshReviewQueue = useCallback(async () => {
     try {
-      const q = await getReviewQueue(undefined, 50);
+      const q = normalizeRows(await getReviewQueue(undefined, 50));
       setReviewQueue(q);
     } catch (err) {
       toast.error(`Failed to load review queue: ${(err as Error).message}`);
@@ -223,7 +229,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const uploadAndQueueImport = async (file: File, fileType?: string) => {
     const jobId = await uploadImport(file, fileType);
     toast.success(`File "${file.name}" queued for import (${jobId.slice(0, 8)}…)`);
-    setImportJobs(await getImportJobs(20));
+    setImportJobs(normalizeRows(await getImportJobs(20)));
     return jobId;
   };
 

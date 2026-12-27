@@ -22,20 +22,18 @@ backend.
 
 ## Production auth
 
-All `/api/*` routes require the admin API key. In dev builds the app sends
-`x-bypass-auth: true` automatically; the backend only honors that header when
-`NODE_ENV=development`. For production, build with the key so the app sends
-`x-api-key` instead:
+The console authenticates with a Supabase JWT (`Authorization: Bearer ...`).
+The backend admin API key is server-side only and must never be embedded in
+this bundle — anything `VITE_`-prefixed ships to every browser visitor.
+Build with the public Supabase values only:
 
 ```bash
-# POSIX
-VITE_ADMIN_API_KEY=your_secure_admin_api_key npm run build
-
-# Windows (cmd)
-set VITE_ADMIN_API_KEY=your_secure_admin_api_key && npm run build
+VITE_SUPABASE_URL=https://your-project.supabase.co VITE_SUPABASE_ANON_KEY=your-anon-key npm run build
 ```
 
-`VITE_ADMIN_API_KEY` must match the backend's `ADMIN_API_KEY`.
+In local dev, when no Supabase session exists, the app sends
+`x-bypass-auth: true`; the backend honors it only when
+`NODE_ENV=development` and `ALLOW_DEV_AUTH_BYPASS=true`.
 
 ## Pages
 

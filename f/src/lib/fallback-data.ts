@@ -48,6 +48,8 @@ export const fallbackStats: DashboardStats = {
   outreach: {
     total: 0,
     sent: 0,
+    sentTotal: 0,
+    sentToday: 0,
     replied: 0,
     ready: 0,
     byStatus: {},

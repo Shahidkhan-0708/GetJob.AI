@@ -1,12 +1,11 @@
 // ---------------------------------------------------------------------------
-// API client for the College Outreach Automation backend.
+// API client for the GetJob.AI backend.
 // In dev, Vite proxies /api to localhost:5000 (see vite.config.ts).
 // ---------------------------------------------------------------------------
 
-import { supabase } from './supabase'
-
-const ADMIN_API_KEY = (import.meta.env.VITE_ADMIN_API_KEY as string | undefined) || ''
-const SUPABASE_CONFIGURED = !!(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY)
+import { supabase, supabaseConfigured as SUPABASE_CONFIGURED } from './supabase'
+import { fetchWithTimeout, API_REQUEST_TIMEOUT_MS } from './async-state.js'
+import { normalizeStats, normalizeHealth, normalizeRows, normalizeBulkProgress, normalizeJobStats } from './normalize.js'
 const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) || '').replace(/\/$/, '')
 
 export class ApiError extends Error {
@@ -17,12 +16,17 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  options: RequestInit = {},
+  timeoutMs: number = API_REQUEST_TIMEOUT_MS
+): Promise<T> {
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string> | undefined),
   }
 
-  // Priority: Supabase JWT > API key > dev bypass
+  // Auth: Supabase JWT only. The admin API key is server-side only and
+  // must never be embedded in a browser bundle.
   // Only attempt Supabase JWT when Supabase is actually configured;
   // otherwise a stale session in localStorage produces invalid JWTs.
   if (SUPABASE_CONFIGURED) {
@@ -32,12 +36,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     }
   }
 
-  if (!headers['Authorization']) {
-    if (ADMIN_API_KEY) {
-      headers['x-api-key'] = ADMIN_API_KEY
-    } else if (import.meta.env.DEV) {
-      headers['x-bypass-auth'] = 'true'
-    }
+  if (!headers['Authorization'] && import.meta.env.DEV) {
+    // Local development only; the backend honors this solely when
+    // NODE_ENV=development and ALLOW_DEV_AUTH_BYPASS=true.
+    headers['x-bypass-auth'] = 'true'
   }
 
   if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
@@ -46,7 +48,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   let res: Response
   try {
-    res = await fetch(`${API_BASE}/api${path}`, { ...options, headers })
+    // Deadline-bounded: a hung backend must surface as an error the UI
+    // can show, not skeletons forever.
+    res = await fetchWithTimeout(fetch, `${API_BASE}/api${path}`, { ...options, headers }, timeoutMs)
   } catch (err) {
     throw new ApiError(`Network error reaching the backend: ${(err as Error).message}`, 0)
   }
@@ -56,9 +60,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   if (res.status === 401 && import.meta.env.DEV && headers['x-bypass-auth'] !== 'true') {
     const retryHeaders: Record<string, string> = { ...headers, 'x-bypass-auth': 'true' }
     delete retryHeaders['Authorization']
-    delete retryHeaders['x-api-key']
     try {
-      res = await fetch(`${API_BASE}/api${path}`, { ...options, headers: retryHeaders })
+      res = await fetchWithTimeout(fetch, `${API_BASE}/api${path}`, { ...options, headers: retryHeaders }, timeoutMs)
     } catch {
       // fall through to the error handler below
     }
@@ -223,6 +226,8 @@ export interface DashboardStats {
   outreach: {
     total: number
     sent: number
+    sentTotal: number
+    sentToday: number
     replied: number
     ready: number
     byStatus: Record<string, number>
@@ -266,13 +271,13 @@ export interface DashboardStats {
 // ---------------------------------------------------------------------------
 
 export const getCampaigns = () =>
-  request<{ success: boolean; campaigns: Campaign[] }>('/campaigns').then(r => r.campaigns)
+  request<{ success: boolean; campaigns: Campaign[] }>('/campaigns').then(r => normalizeRows(r?.campaigns))
 
 export const getContacts = (params: { limit?: number; search?: string } = {}) => {
   const qs = new URLSearchParams()
   if (params.limit) qs.set('limit', String(params.limit))
   if (params.search) qs.set('search', params.search)
-  return request<{ success: boolean; contacts: Contact[] }>(`/contacts?${qs}`).then(r => r.contacts)
+  return request<{ success: boolean; contacts: Contact[] }>(`/contacts?${qs}`).then(r => normalizeRows(r?.contacts))
 }
 
 export const getOutreach = (params: { limit?: number; status?: string; campaignId?: string } = {}) => {
@@ -280,17 +285,17 @@ export const getOutreach = (params: { limit?: number; status?: string; campaignI
   if (params.limit) qs.set('limit', String(params.limit))
   if (params.status) qs.set('status', params.status)
   if (params.campaignId) qs.set('campaignId', params.campaignId)
-  return request<{ success: boolean; outreach: OutreachRow[] }>(`/outreach?${qs}`).then(r => r.outreach)
+  return request<{ success: boolean; outreach: OutreachRow[] }>(`/outreach?${qs}`).then(r => normalizeRows(r?.outreach))
 }
 
 export const getReplies = (limit = 100) =>
-  request<{ success: boolean; replies: ReplyRow[] }>(`/replies?limit=${limit}`).then(r => r.replies)
+  request<{ success: boolean; replies: ReplyRow[] }>(`/replies?limit=${limit}`).then(r => normalizeRows(r?.replies))
 
 export const getStats = () =>
-  request<{ success: boolean; stats: DashboardStats }>('/dashboard/stats').then(r => r.stats)
+  request<{ success: boolean; stats: DashboardStats }>('/dashboard/stats').then(r => normalizeStats(r?.stats))
 
 export const getProfiles = (limit = 100) =>
-  request<{ success: boolean; profiles: Profile[] }>(`/profiles?limit=${limit}`).then(r => r.profiles)
+  request<{ success: boolean; profiles: Profile[] }>(`/profiles?limit=${limit}`).then(r => normalizeRows(r?.profiles))
 
 export interface EnrichmentResult {
   id: string
@@ -305,15 +310,15 @@ export interface EnrichmentResult {
 }
 
 export const getEnrichmentResults = (profileId: string) =>
-  request<{ success: boolean; results: EnrichmentResult[] }>(`/enrichment/${profileId}`).then(r => r.results)
+  request<{ success: boolean; results: EnrichmentResult[] }>(`/enrichment/${profileId}`).then(r => normalizeRows(r?.results))
 
 export const runEnrichment = (profileId: string) =>
   request<{ success: boolean; results: EnrichmentResult[] }>(`/enrichment/${profileId}/run`, {
     method: 'POST',
-  }).then(r => r.results)
+  }).then(r => normalizeRows(r?.results))
 
 export const getImportJobs = (limit = 20) =>
-  request<{ success: boolean; jobs: ImportJob[] }>(`/import/jobs?limit=${limit}`).then(r => r.jobs)
+  request<{ success: boolean; jobs: ImportJob[] }>(`/import/jobs?limit=${limit}`).then(r => normalizeRows(r?.jobs))
 
 export const getImportStatus = (jobId: string) =>
   request<{ success: boolean; job: ImportJob }>(`/import/status/${jobId}`).then(r => r.job)
@@ -322,7 +327,7 @@ export const uploadImport = (file: File, fileType?: string) => {
   const form = new FormData()
   form.append('file', file)
   if (fileType) form.append('fileType', fileType)
-  return request<{ success: boolean; jobId: string; status: string }>('/import', { method: 'POST', body: form }).then(r => r.jobId)
+  return request<{ success: boolean; jobId: string; status: string }>('/import', { method: 'POST', body: form }, 120000).then(r => r.jobId)
 }
 
 export const processImport = (jobId: string) =>
@@ -335,7 +340,7 @@ export const getReviewQueue = (campaignId?: string, limit = 50) => {
   const qs = new URLSearchParams()
   if (campaignId) qs.set('campaignId', campaignId)
   qs.set('limit', String(limit))
-  return request<{ success: boolean; queue: Personalization[] }>(`/review/queue?${qs}`).then(r => r.queue)
+  return request<{ success: boolean; queue: Personalization[] }>(`/review/queue?${qs}`).then(r => normalizeRows(r?.queue))
 }
 
 export const submitReview = (
@@ -357,7 +362,7 @@ export const generatePersonalization = (profileId: string, campaignId?: string) 
 export const getBulkProgress = (campaignId?: string) => {
   const qs = new URLSearchParams()
   if (campaignId) qs.set('campaignId', campaignId)
-  return request<{ success: boolean; progress: Record<string, number> }>(`/bulk/progress?${qs}`).then(r => r.progress)
+  return request<{ success: boolean; progress: Record<string, number> }>(`/bulk/progress?${qs}`).then(r => normalizeBulkProgress(r?.progress))
 }
 
 export const approveAndSendBulk = (campaignId?: string, limit = 50) =>
@@ -452,7 +457,7 @@ export interface IntegrationHealthResponse {
 }
 
 export const getIntegrationHealth = () =>
-  request<IntegrationHealthResponse>('/integrations/health').then(r => r.services)
+  request<IntegrationHealthResponse>('/integrations/health').then(r => normalizeHealth(r?.services))
 
 // ---------------------------------------------------------------------------
 // Research engine
@@ -630,7 +635,7 @@ export const getJobs = (params: { limit?: number; status?: string } = {}) => {
   const qs = new URLSearchParams()
   if (params.limit) qs.set('limit', String(params.limit))
   if (params.status) qs.set('status', params.status)
-  return request<{ success: boolean; jobs: Job[] }>(`/jobs?${qs}`).then(r => r.jobs)
+  return request<{ success: boolean; jobs: Job[] }>(`/jobs?${qs}`).then(r => normalizeRows(r?.jobs))
 }
 
 export const getJob = (id: string) =>
@@ -661,13 +666,13 @@ export const researchJob = (id: string, focus?: string) =>
   })
 
 export const getJobStats = () =>
-  request<{ success: boolean; stats: JobStats }>('/job-stats').then(r => r.stats)
+  request<{ success: boolean; stats: JobStats }>('/job-stats').then(r => normalizeJobStats(r?.stats))
 
 export const getJobTimeline = () =>
-  request<{ success: boolean; events: TimelineEvent[] }>('/job-timeline').then(r => r.events)
+  request<{ success: boolean; events: TimelineEvent[] }>('/job-timeline').then(r => normalizeRows(r?.events))
 
 export const getApplications = (limit = 50) =>
-  request<{ success: boolean; applications: JobApplication[] }>(`/applications?limit=${limit}`).then(r => r.applications)
+  request<{ success: boolean; applications: JobApplication[] }>(`/applications?limit=${limit}`).then(r => normalizeRows(r?.applications))
 
 export const createApplication = (data: {
   job_id: string; resume_version?: string; cover_letter?: string; notes?: string
@@ -684,7 +689,7 @@ export const updateApplication = (id: string, data: Partial<JobApplication>) =>
   }).then(r => r.application)
 
 export const getRecruiterOutreach = (limit = 50) =>
-  request<{ success: boolean; outreach: RecruiterOutreach[] }>(`/recruiter-outreach?limit=${limit}`).then(r => r.outreach)
+  request<{ success: boolean; outreach: RecruiterOutreach[] }>(`/recruiter-outreach?limit=${limit}`).then(r => normalizeRows(r?.outreach))
 
 export const createRecruiterOutreach = (data: {
   recruiter_name: string; recruiter_email: string; company?: string;
@@ -693,22 +698,22 @@ export const createRecruiterOutreach = (data: {
   request<{ success: boolean; outreach: RecruiterOutreach }>('/recruiter-outreach', {
     method: 'POST',
     body: JSON.stringify(data),
-  }).then(r => r.outreach)
+  }).then(r => r?.outreach)
 
 export const updateRecruiterOutreach = (id: string, data: Partial<RecruiterOutreach>) =>
   request<{ success: boolean; outreach: RecruiterOutreach }>(`/recruiter-outreach/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(data),
-  }).then(r => r.outreach)
+  }).then(r => r?.outreach)
 
 export const deleteRecruiterOutreach = (id: string) =>
   request<{ success: boolean }>(`/recruiter-outreach/${id}`, { method: 'DELETE' })
 
 export const getFollowUps = () =>
-  request<{ success: boolean; followUps: JobApplication[] }>('/follow-ups').then(r => r.followUps)
+  request<{ success: boolean; followUps: JobApplication[] }>('/follow-ups').then(r => normalizeRows(r?.followUps))
 
 export const getResumes = () =>
-  request<{ success: boolean; resumes: Resume[] }>('/resumes').then(r => r.resumes)
+  request<{ success: boolean; resumes: Resume[] }>('/resumes').then(r => normalizeRows(r?.resumes))
 
 export const uploadResume = (file: File) => {
   const form = new FormData()
@@ -716,7 +721,7 @@ export const uploadResume = (file: File) => {
   return request<{ success: boolean; resume: Resume }>('/resumes/upload', {
     method: 'POST',
     body: form,
-  }).then(r => r.resume)
+  }, 120000).then(r => r.resume)
 }
 
 export const deleteResume = (id: string) =>
@@ -756,7 +761,7 @@ export interface CandidateVaultItem {
 
 export const getCandidateVault = (category?: string) => {
   const qs = category ? `?category=${encodeURIComponent(category)}` : ''
-  return request<{ success: boolean; vault: CandidateVaultItem[] }>(`/candidate-vault${qs}`).then(r => r.vault)
+  return request<{ success: boolean; vault: CandidateVaultItem[] }>(`/candidate-vault${qs}`).then(r => normalizeRows(r?.vault))
 }
 
 export const createCandidateVaultItem = (data: {

@@ -34,8 +34,8 @@ export const AlumniPage: React.FC = () => {
     setImportResult(null)
     try {
       const result = await discoverAlumni(school.trim(), maxResults, location.trim() || undefined)
-      setCandidates(result.candidates)
-      if (result.candidates.length === 0) {
+      setCandidates(Array.isArray(result?.candidates) ? result.candidates : [])
+      if (!Array.isArray(result?.candidates) || result.candidates.length === 0) {
         toast.info(`No alumni found for "${school.trim()}". Try a different name or check your Apify token.`)
       } else {
         toast.success(`Found ${result.count} alumni for "${school.trim()}"`)
@@ -78,7 +78,7 @@ export const AlumniPage: React.FC = () => {
       const selectedCandidates = [...selected].map(i => candidates[i])
       const result = await importAlumni(school.trim(), selectedCandidates, true)
       setImportResult(result)
-      toast.success(`Imported ${result.created} alumni${result.research ? ` — research queued for ${result.research.queued}` : ''}`)
+      toast.success(`Imported ${result.created} alumni${result?.research ? ` — research queued for ${result.research.queued ?? 0}` : ''}`)
       await refresh()
     } catch (err) {
       toast.error(`Import failed: ${(err as Error).message}`)

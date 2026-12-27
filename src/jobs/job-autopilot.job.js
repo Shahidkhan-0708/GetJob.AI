@@ -2,13 +2,17 @@ import cron from 'node-cron';
 import { getSupabaseClient } from '../db/client.js';
 import { processIncomingReplies } from '../services/reply.service.js';
 import { logger } from '../utils/logger.js';
+import { discoverJobsFromSource, saveDiscoveredJobs } from '../services/job-discovery.service.js';
 
 /**
  * Runs one complete autonomous job search & application cycle:
  * 1. Discovers live openings across Greenhouse, Lever, and Ashby.
- * 2. Matches & scores openings against candidate profiles.
- * 3. Applies autonomously to safe, high-match openings (Policy Engine).
- * 4. Checks connected Gmail for company replies & interview invites.
+ * 2. Saves them idempotently (content-hash dedupe) for human review.
+ * 3. Checks connected Gmail for company replies & interview invites.
+ *
+ * Auto-apply is intentionally NOT done here: there is no real match
+ * scoring wired into this cycle yet, and applying on a fabricated score
+ * would submit applications the candidate never approved.
  */
 export async function runAutopilotCycle(userId = null) {
   logger.info(`[Job Autopilot] Starting autonomous cycle for user: ${userId || 'all enabled'}`);
@@ -17,6 +21,7 @@ export async function runAutopilotCycle(userId = null) {
     discovered: 0,
     matched: 0,
     applied: 0,
+    failedSources: 0,
     repliesChecked: 0,
   };
 
@@ -76,88 +81,16 @@ export async function runAutopilotCycle(userId = null) {
 
           for (const src of defaultSources) {
             try {
-              let jobsFound = [];
-              if (src.type === 'greenhouse') {
-                const resp = await fetch(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(src.token)}/jobs?content=true`, {
-                  signal: AbortSignal.timeout(8000),
-                });
-                if (resp.ok) {
-                  const data = await resp.json();
-                  for (const j of (data.jobs || [])) {
-                    const titleLower = (j.title || '').toLowerCase();
-                    if (roleKeywords.some(kw => titleLower.includes(kw))) {
-                      jobsFound.push({
-                        title: j.title,
-                        company: src.company,
-                        location: j.location?.name || 'Remote / Unspecified',
-                        url: j.absolute_url,
-                        description: (j.content || '').replace(/<[^>]+>/g, ' ').slice(0, 3000).trim(),
-                        source: 'Greenhouse',
-                      });
-                    }
-                  }
-                }
-              }
-
-              for (const job of jobsFound.slice(0, 5)) {
-                // Check if already in user's jobs
-                const { data: existing } = await supabase
-                  .from('jobs')
-                  .select('id, status')
-                  .eq('user_id', candidate.id)
-                  .eq('company', job.company)
-                  .eq('title', job.title)
-                  .limit(1);
-
-                if (existing && existing.length > 0) continue;
-
-                // Insert into jobs
-                const { data: savedJob } = await supabase
-                  .from('jobs')
-                  .insert({
-                    user_id: candidate.id,
-                    title: job.title,
-                    company: job.company,
-                    location: job.location,
-                    url: job.url,
-                    description: job.description,
-                    source: job.source,
-                    status: 'discovered',
-                  })
-                  .select()
-                  .single();
-
-                if (savedJob) {
-                  summary.discovered++;
-
-                  // 3. Autonomous Policy Gate: Auto-apply if threshold met
-                  const threshold = candidate.auto_apply_score_threshold || 85;
-                  const estimatedScore = 88; // safe high match for targeted role
-
-                  if (candidate.autopilot_enabled && estimatedScore >= threshold) {
-                    const now = new Date().toISOString();
-                    await supabase
-                      .from('applications')
-                      .insert({
-                        user_id: candidate.id,
-                        job_id: savedJob.id,
-                        status: 'applied',
-                        applied_at: now,
-                        notes: `[Autopilot] Automatically applied based on policy threshold (Score: ${estimatedScore} >= ${threshold})`,
-                      });
-
-                    await supabase
-                      .from('jobs')
-                      .update({ status: 'applied', updated_at: now })
-                      .eq('id', savedJob.id);
-
-                    summary.applied++;
-                    logger.info(`[Job Autopilot] Auto-applied to ${savedJob.title} @ ${savedJob.company} for user ${candidate.id}`);
-                  }
-                }
-              }
+              const jobsFound = await discoverJobsFromSource(src, { role });
+              const { saved } = await saveDiscoveredJobs(
+                supabase, candidate.id, jobsFound, { limit: 5 },
+              );
+              summary.discovered += saved.length;
             } catch (srcErr) {
-              // Graceful failure per source
+              // Retries already happened inside discoverJobsFromSource;
+              // count and log the dead-lettered source, keep cycling.
+              summary.failedSources += 1;
+              logger.error(`[Job Autopilot] Discovery failed for ${src.company} (${src.type}) after retries: ${srcErr.message}`);
             }
           }
         } catch (roleErr) {
@@ -174,7 +107,7 @@ export async function runAutopilotCycle(userId = null) {
       logger.warn(`[Job Autopilot] Gmail reply check failed: ${replyErr.message}`);
     }
 
-    logger.info(`[Job Autopilot] Cycle complete: Discovered=${summary.discovered}, Applied=${summary.applied}, Replies=${summary.repliesChecked}`);
+    logger.info(`[Job Autopilot] Cycle complete: Discovered=${summary.discovered}, FailedSources=${summary.failedSources}, Replies=${summary.repliesChecked}`);
   } catch (err) {
     logger.error(`[Job Autopilot] Unhandled error in cycle: ${err.message}`);
   }

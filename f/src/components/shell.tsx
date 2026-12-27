@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   Gauge,
   Workflow,
@@ -20,9 +20,20 @@ import {
   BarChart3,
   RefreshCw,
   Database,
+  LogOut,
+  Settings,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useApp } from '@/lib/AppContext'
+import { useAuth } from '@/lib/AuthContext'
+import {
+  greetingText,
+  summaryText,
+  quotaDisplay,
+  approveSendState,
+  retryExhausted,
+  MAX_AUTO_RETRIES,
+} from '@/lib/async-state.js'
 import { useUserProfile, type ModuleName, type WorkspaceName } from '@/lib/UserProfileContext'
 import { useCountUp, Pressable, RiseIn } from '@/components/motion'
 import { StatusDot, MonoLabel } from '@/components/ui'
@@ -60,10 +71,95 @@ const JOB_SEARCH_NAV: NavItem[] = [
 type NavItem = { to: string; label: string; icon: React.FC<any>; module: ModuleName; badge?: string }
 
 function getNavForWorkspace(workspace: WorkspaceName, enabledModules: ModuleName[]): NavItem[] {
+  // Never show a module the confirmed profile did not enable. With no
+  // confirmed profile (loading or permissions unavailable) the nav is
+  // empty rather than silently assuming outreach access.
+  if (enabledModules.length === 0) return []
   if (workspace === 'job_search' && enabledModules.includes('job_search')) {
     return JOB_SEARCH_NAV
   }
-  return OUTREACH_NAV
+  if (enabledModules.includes('outreach')) return OUTREACH_NAV
+  return JOB_SEARCH_NAV
+}
+
+/** Account identity, settings link and sign-out — visible in every shell state. */
+function AccountArea({ variant }: { variant: 'sidebar' | 'header' }) {
+  const { user, signOut } = useAuth()
+  const { profile } = useUserProfile()
+  const navigate = useNavigate()
+  const [signingOut, setSigningOut] = useState(false)
+
+  const displayName =
+    (user?.user_metadata?.name as string | undefined)?.trim() ||
+    (user?.user_metadata?.full_name as string | undefined)?.trim() ||
+    ''
+  const email = user?.email || ''
+  const identity = displayName || email || 'Signed in'
+
+  const handleSignOut = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    try {
+      await signOut()
+    } finally {
+      navigate('/login', { replace: true })
+    }
+  }
+
+  if (variant === 'header') {
+    return (
+      <div className="flex items-center gap-2">
+        <span className="hidden sm:block max-w-[220px] truncate font-mono text-[11px] text-ink-dim" title={email}>
+          {identity}
+        </span>
+        <NavLink
+          to="/settings"
+          className="press raised-sm w-12 h-12 rounded-[16px] flex items-center justify-center text-ink-dim"
+          aria-label="Account and settings"
+          title="Account and settings"
+        >
+          <Settings className="h-4 w-4" />
+        </NavLink>
+        <Pressable
+          onClick={handleSignOut}
+          disabled={signingOut}
+          className="press raised-sm h-12 rounded-[16px] px-4 flex items-center gap-2 text-[13px] font-semibold text-ink-dim disabled:opacity-50"
+          aria-label="Sign out"
+          title="Sign out"
+        >
+          <LogOut className="h-4 w-4" />
+          {signingOut ? 'Signing out…' : 'Sign out'}
+        </Pressable>
+      </div>
+    )
+  }
+
+  return (
+    <div className="rounded-[18px] p-4 bg-[rgba(10,16,22,.42)] border border-white/12 backdrop-blur-[2px]">
+      <p className="text-[13px] font-semibold text-white truncate" title={identity}>{identity}</p>
+      {displayName && email && (
+        <p className="font-mono text-[10px] text-white/55 truncate mt-0.5" title={email}>{email}</p>
+      )}
+      <p className="font-mono text-[10px] text-white/45 mt-1">
+        {profile ? `${String(profile.role || '').replace('_', ' ')} · ${(profile.enabled_modules ?? []).join(' + ') || 'no modules'}` : 'permissions unavailable'}
+      </p>
+      <div className="mt-3 flex gap-2">
+        <NavLink
+          to="/settings"
+          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-semibold text-white/85 bg-white/10 hover:bg-white/15 transition-colors"
+        >
+          <Settings className="h-3.5 w-3.5" /> Settings
+        </NavLink>
+        <button
+          onClick={handleSignOut}
+          disabled={signingOut}
+          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[12px] font-semibold text-[#14202a] bg-white hover:bg-white/90 transition-colors disabled:opacity-50"
+        >
+          <LogOut className="h-3.5 w-3.5" /> {signingOut ? 'Signing out…' : 'Sign out'}
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function WorkspaceSwitcher() {
@@ -71,7 +167,7 @@ function WorkspaceSwitcher() {
   const navigate = useNavigate()
   const [switching, setSwitching] = useState(false)
 
-  if (!profile || profile.enabled_modules.length <= 1) return null
+  if (!profile || (profile.enabled_modules ?? []).length <= 1) return null
 
   const handleSwitch = async (ws: WorkspaceName) => {
     if (ws === profile.active_workspace || switching) return
@@ -89,7 +185,7 @@ function WorkspaceSwitcher() {
 
   return (
     <div className="mt-5 flex gap-1.5 p-1 rounded-[14px] bg-[rgba(20,28,34,.5)] border border-white/15">
-      {profile.enabled_modules.includes('outreach') && (
+      {(profile.enabled_modules ?? []).includes('outreach') && (
         <button
           onClick={() => handleSwitch('outreach')}
           disabled={switching}
@@ -103,7 +199,7 @@ function WorkspaceSwitcher() {
           Outreach
         </button>
       )}
-      {profile.enabled_modules.includes('job_search') && (
+      {(profile.enabled_modules ?? []).includes('job_search') && (
         <button
           onClick={() => handleSwitch('job_search')}
           disabled={switching}
@@ -122,28 +218,34 @@ function WorkspaceSwitcher() {
 }
 
 function ConsoleRail() {
-  const { stats, reviewQueue, replies, bulkApproveAndSend } = useApp()
-  const { profile } = useUserProfile()
+  const { stats, reviewQueue, replies, bulkApproveAndSend, degradedMode, loading } = useApp()
+  const { profile, loading: profileLoading } = useUserProfile()
   const reviewCount = reviewQueue.length || stats?.reviewQueue || 0
   const replyCount = replies.length || 0
-  const sentToday = stats?.outreach.sent ?? 0
-  const cap = stats?.config.dailySendLimit ?? 0
-  const pct = cap > 0 ? Math.min(100, Math.round((sentToday / cap) * 100)) : 0
+  const quota = quotaDisplay({
+    degraded: degradedMode,
+    loading: loading && !stats,
+    sent: stats?.outreach?.sentToday ?? 0,
+    cap: stats?.config?.dailySendLimit,
+  })
+  const approve = approveSendState({ count: reviewCount, degraded: degradedMode, loading })
 
   const activeWorkspace = profile?.active_workspace || 'outreach'
-  const enabledModules = profile?.enabled_modules || ['outreach']
+  const enabledModules = profile?.enabled_modules || []
   const NAV = getNavForWorkspace(activeWorkspace, enabledModules)
-  const workspaceLabel = activeWorkspace === 'job_search' ? 'Job Search' : 'Outreach'
+  const workspaceLabel = !profile
+    ? profileLoading ? 'Loading workspace' : 'Permissions unavailable'
+    : activeWorkspace === 'job_search' ? 'Job Search' : 'Outreach'
 
   return (
-    <aside className="rounded-[24px] overflow-hidden relative flex flex-col min-h-[calc(100vh-56px)]">
+    <aside className="rounded-[24px] overflow-hidden relative flex flex-col h-[calc(100vh-56px)] max-h-[calc(100vh-56px)] sticky top-7">
       <img
         alt="Layered blue mountain ridges at dusk"
         src={MOUNTAIN_IMG}
         className="absolute inset-0 w-full h-full object-cover sidebar-mountain"
       />
       <div className="absolute inset-0 scrim" />
-      <div className="relative flex flex-col h-full p-6 pb-7">
+      <div className="relative flex flex-col h-full min-h-0 p-6 pb-7">
         {/* brand */}
         <div className="flex items-center gap-3">
           <span className="w-9 h-9 rounded-full bg-white flex items-center justify-center shrink-0">
@@ -153,24 +255,31 @@ function ConsoleRail() {
             </svg>
           </span>
           <div>
-            <p className="font-display text-[22px] font-normal text-white leading-none">Agent Ops</p>
+            <p className="font-display text-[22px] font-normal text-white leading-none">GetJob.AI</p>
           </div>
         </div>
-        <p className="font-mono text-[11px] text-white/60 mt-2 ml-12">V2 · {workspaceLabel} workspace</p>
+        <p className="font-mono text-[11px] text-white/60 mt-2 ml-12">{workspaceLabel} workspace</p>
 
         {/* workspace switcher */}
         <WorkspaceSwitcher />
 
         {/* live status */}
-        <div className="mt-5 inline-flex self-start items-center gap-2 rounded-full px-3.5 py-2 bg-[rgba(20,28,34,.45)] border border-white/20 backdrop-blur-sm">
-          <StatusDot color="#7FB069" pulse />
+        <div className="mt-5 inline-flex self-start items-center gap-2 rounded-full px-3.5 py-2 bg-[rgba(20,28,34,.45)] border border-white/20 backdrop-blur-sm shrink-0">
+          <StatusDot color={degradedMode ? '#E8A552' : '#7FB069'} pulse={!degradedMode} />
           <span className="font-mono text-[10px] tracking-[0.14em] text-white/82 uppercase">
-            Live · daily 09:00 IST send
+            {degradedMode ? 'Backend unreachable' : 'Live · daily 09:00 IST send'}
           </span>
         </div>
 
-        {/* nav */}
-        <nav className="mt-7 flex flex-col gap-[2px]">
+        {/* nav — scrolls independently so quota/account stay in view */}
+        <nav className="mt-7 flex flex-col gap-[2px] flex-1 min-h-0 overflow-y-auto pr-1" aria-label="Primary">
+          {NAV.length === 0 && (
+            <p className="text-[12px] text-white/50 leading-snug px-1 py-2">
+              {profileLoading
+                ? 'Checking permissions…'
+                : 'Navigation is unavailable until permissions load. Use Retry in the main panel.'}
+            </p>
+          )}
           {NAV.map(item => {
             const Icon = item.icon
             return (
@@ -208,37 +317,49 @@ function ConsoleRail() {
           })}
         </nav>
 
-        {/* recent activity */}
-        <div className="mt-8 pt-5 border-t border-white/12">
-          <p className="font-mono text-[9px] text-white/45 tracking-[0.18em] uppercase mb-3">recent activity</p>
-          <p className="text-[12px] text-white/45 leading-snug">
-            Activity will appear here once the backend exposes recent events.
-          </p>
-        </div>
-
-        {/* daily quota — only shown in outreach workspace */}
-        {activeWorkspace === 'outreach' && (
-          <div className="mt-auto pt-8">
-            <div className="rounded-[18px] p-4 bg-[rgba(10,16,22,.42)] border border-white/12 backdrop-blur-[2px]">
-              <div className="flex items-end justify-between">
-                <p className="font-mono text-[20px] text-white leading-none">
-                  <QuotaCount to={sentToday} /> <span className="text-white/50 text-[15px]">/ {cap}</span>
+        {/* bottom block — always in view; nav scrolls above it */}
+        <div className="shrink-0 pt-5 flex flex-col gap-3">
+          {/* daily quota — only shown in outreach workspace */}
+          {profile && activeWorkspace === 'outreach' && (
+            <>
+              <div className="rounded-[18px] p-4 bg-[rgba(10,16,22,.42)] border border-white/12 backdrop-blur-[2px]">
+                <div className="flex items-end justify-between">
+                  <p className="font-mono text-[20px] text-white leading-none">
+                    {quota.unavailable ? quota.sentLabel : <QuotaCount to={stats?.outreach?.sentToday ?? 0} />}{' '}
+                    <span className="text-white/50 text-[15px]">/ {quota.capLabel}</span>
+                  </p>
+                  <span className="font-mono text-[9px] text-sage-bright tracking-wider">
+                    {quota.unavailable ? 'unavailable' : `${quota.pct}%`}
+                  </span>
+                </div>
+                <div className="mt-3 h-1 rounded-full bg-white/18 overflow-hidden">
+                  <QuotaBar pct={quota.pct} />
+                </div>
+                <p className="font-mono text-[10px] text-white/60 mt-2.5 tracking-wide">
+                  {quota.unavailable ? 'sent today (IST) — backend unreachable' : `sent today (IST) · ${stats?.outreach?.sentTotal ?? stats?.outreach?.sent ?? 0} all time`}
                 </p>
-                <span className="font-mono text-[9px] text-sage-bright tracking-wider">{pct}%</span>
               </div>
-              <div className="mt-3 h-1 rounded-full bg-white/18 overflow-hidden">
-                <QuotaBar pct={pct} />
-              </div>
-              <p className="font-mono text-[10px] text-white/60 mt-2.5 tracking-wide">daily send cap</p>
-            </div>
-            <Pressable
-              onClick={() => bulkApproveAndSend()}
-              className="press btn-shimmer mt-4 w-full rounded-full bg-white text-[#14202a] font-semibold text-[14px] py-3 hover:-translate-y-px transition-transform"
-            >
-              Approve & send {stats?.reviewQueue ?? reviewCount}
-            </Pressable>
-          </div>
-        )}
+              <Pressable
+                onClick={() => bulkApproveAndSend()}
+                disabled={approve.disabled}
+                title={approve.reason || undefined}
+                aria-disabled={approve.disabled}
+                className={cn(
+                  'press btn-shimmer w-full rounded-full font-semibold text-[14px] py-3 transition-transform',
+                  approve.disabled
+                    ? 'bg-white/25 text-white/50 cursor-not-allowed'
+                    : 'bg-white text-[#14202a] hover:-translate-y-px'
+                )}
+              >
+                Approve &amp; send{approve.disabled && degradedMode ? '' : ` ${reviewCount}`}
+              </Pressable>
+              {approve.disabled && approve.reason && (
+                <p className="font-mono text-[10px] text-white/50 text-center -mt-1">{approve.reason}</p>
+              )}
+            </>
+          )}
+          <AccountArea variant="sidebar" />
+        </div>
       </div>
     </aside>
   )
@@ -282,7 +403,8 @@ function DegradedBanner({ failedEndpoints, retryCount, onRetry }: { failedEndpoi
   const [expanded, setExpanded] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const [countdown, setCountdown] = useState(0)
-  const MAX_RETRIES = 8
+  const MAX_RETRIES = MAX_AUTO_RETRIES
+  const exhausted = retryExhausted(retryCount, MAX_RETRIES)
   const BASE_DELAY = 5000
   const MAX_DELAY = 60000
 
@@ -301,10 +423,18 @@ function DegradedBanner({ failedEndpoints, retryCount, onRetry }: { failedEndpoi
     return () => window.clearInterval(tick)
   }, [retryCount, retrying])
 
+  // Terminal state keeps the failed-endpoint list visible by default.
+  useEffect(() => {
+    if (exhausted) setExpanded(true)
+  }, [exhausted])
+
   const handleRetry = async () => {
     setRetrying(true)
-    await onRetry()
-    setRetrying(false)
+    try {
+      await onRetry()
+    } finally {
+      setRetrying(false)
+    }
   }
 
   return (
@@ -312,7 +442,9 @@ function DegradedBanner({ failedEndpoints, retryCount, onRetry }: { failedEndpoi
       <div className="px-5 py-3 flex items-center gap-3">
         <span className="w-2 h-2 rounded-full bg-amber animate-pulse shrink-0" />
         <p className="text-[12.5px] text-amber-ink font-semibold flex-1">
-          Backend unreachable — showing placeholder data.
+          {exhausted
+            ? 'Backend still unreachable — automatic retries stopped. Data below is unavailable, not zero.'
+            : 'Backend unreachable — live data unavailable.'}
           {failedEndpoints.length > 0 && (
             <>
               {' '}
@@ -325,17 +457,16 @@ function DegradedBanner({ failedEndpoints, retryCount, onRetry }: { failedEndpoi
             </>
           )}
           {' '}
-          <button onClick={handleRetry} className="underline hover:text-amber transition-colors">
-            {retrying ? 'Retrying…' : 'Retry'}
+          <button
+            onClick={handleRetry}
+            disabled={retrying}
+            className="underline hover:text-amber transition-colors disabled:opacity-50"
+          >
+            {retrying ? 'Retrying…' : exhausted ? 'Retry now' : 'Retry'}
           </button>
-          {retryCount > 0 && retryCount < MAX_RETRIES && countdown > 0 && (
+          {retryCount > 0 && !exhausted && countdown > 0 && (
             <span className="font-mono text-[11px] text-amber-ink/60 ml-2">
               next retry in {countdown}s (attempt {retryCount + 1}/{MAX_RETRIES})
-            </span>
-          )}
-          {retryCount >= MAX_RETRIES && (
-            <span className="font-mono text-[11px] text-amber-ink/60 ml-2">
-              auto-retry stopped — click Retry to resume
             </span>
           )}
         </p>
@@ -360,19 +491,36 @@ function DegradedBanner({ failedEndpoints, retryCount, onRetry }: { failedEndpoi
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const location = useLocation()
   const { stats, campaigns, contacts, refresh, loading, degradedMode, failedEndpoints, retryCount } = useApp()
   const { profile } = useUserProfile()
   const activeCampaigns = campaigns.filter(c => isActiveCampaign(c.status)).length
   const institutions = new Set(contacts.map(c => c.organization).filter(Boolean)).size
   const queued = stats?.reviewQueue ?? 0
-  const senderName = stats?.config.senderName?.trim() || 'there'
+  const { user } = useAuth()
+  const displayName =
+    (user?.user_metadata?.name as string | undefined)?.trim() ||
+    (user?.user_metadata?.full_name as string | undefined)?.trim() ||
+    (!degradedMode ? stats?.config?.senderName?.trim() : '') ||
+    ''
 
   const activeWorkspace = profile?.active_workspace || 'outreach'
-  const enabledModules = profile?.enabled_modules || ['outreach']
+  const enabledModules = profile?.enabled_modules || []
   const NAV = getNavForWorkspace(activeWorkspace, enabledModules)
 
-  const hour = new Date().getHours()
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+  const greeting = greetingText(new Date().getHours(), displayName)
+  // Greeting belongs to the dashboard only; every other section gets its
+  // own heading (Pipeline previously reused the dashboard greeting).
+  const isDashboard = location.pathname === '/dashboard' || location.pathname === '/jobs/dashboard'
+  const sectionLabel = NAV.find(item => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`))?.label
+  const heading = isDashboard ? greeting : sectionLabel || greeting
+  const summary = summaryText({
+    degraded: degradedMode,
+    loading: loading && !stats,
+    activeCampaigns,
+    institutions,
+    queued,
+  })
 
   return (
     <div className="min-h-screen w-full bg-paper text-ink px-4 py-4 lg:px-7 lg:py-7 font-body">
@@ -385,7 +533,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="flex flex-col gap-7 min-w-0">
           {/* degraded mode banner */}
           {degradedMode && (
-            <DegradedBanner failedEndpoints={failedEndpoints} retryCount={retryCount} onRetry={refresh} />
+            <DegradedBanner
+              failedEndpoints={failedEndpoints}
+              retryCount={retryCount}
+              onRetry={() => refresh({ resetRetries: true })}
+            />
           )}
           {/* mobile nav — horizontal scroll of the same sections */}
           <nav className="lg:hidden flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" aria-label="Primary">
@@ -412,20 +564,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <header className="stg flex items-start justify-between pt-2 px-1 flex-wrap gap-4">
             <div>
               <MonoLabel className="text-[12px] tracking-wide">{nowLabel()}</MonoLabel>
-              <h1 className="font-display font-light text-[40px] text-ink leading-[1.1] mt-1.5">{greeting}, {senderName}</h1>
-              <p className="text-[15px] text-ink-dim mt-1.5">
-                {activeCampaigns} campaigns active · {institutions} institutions in flight · {queued} drafts awaiting review
-              </p>
+              <h1 className="font-display font-light text-[40px] text-ink leading-[1.1] mt-1.5">{heading}</h1>
+              <p className="text-[15px] text-ink-dim mt-1.5">{summary}</p>
             </div>
             <div className="flex items-center gap-3 pt-3">
               <Pressable
-                onClick={() => refresh()}
+                onClick={() => refresh({ resetRetries: true })}
                 className="press raised-sm w-12 h-12 rounded-[16px] flex items-center justify-center text-ink-dim"
                 aria-label="Refresh data"
                 title="Refresh data"
               >
                 <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
               </Pressable>
+              <AccountArea variant="header" />
             </div>
           </header>
 

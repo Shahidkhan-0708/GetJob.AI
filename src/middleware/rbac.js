@@ -17,15 +17,21 @@ export async function getUserProfile(userId) {
   const cached = profileCache.get(userId);
   if (cached && Date.now() < cached.expiresAt) return cached.profile;
 
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('user_profiles')
-    .select('role, enabled_modules, active_workspace')
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  if (error) {
-    logger.warn('Failed to fetch user profile:', { userId, error: error.message });
+  let data;
+  try {
+    const supabase = getSupabaseClient();
+    const result = await supabase
+      .from('user_profiles')
+      .select('role, enabled_modules, active_workspace')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (result.error) {
+      logger.warn('Failed to fetch user profile:', { userId, error: result.error.message });
+      return null;
+    }
+    data = result.data;
+  } catch (err) {
+    logger.warn('Failed to fetch user profile:', { userId, error: err.message });
     return null;
   }
 

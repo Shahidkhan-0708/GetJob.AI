@@ -25,6 +25,22 @@ const VALID_DECISIONS = ['approved', 'rejected', 'edited'];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Generator guard: AI drafts occasionally duplicate an honorific when the
+// contact name already carries one ("Dear Dr. Dr. …") or leave bracket
+// placeholders ("[Current Semester]") unfilled. Clean both before the
+// draft reaches human review; existing production rows are untouched.
+export function cleanGeneratedDraft(text) {
+  if (typeof text !== 'string') return '';
+  return text
+    .replace(/\b(Dr|Prof|Mr|Mrs|Ms)\.\s+\1\./gi, '$1.')
+    .replace(/\bthis\s+\[\s*current semester\s*\]/gi, 'this semester')
+    .replace(/\[\s*current semester\s*\]/gi, 'this semester')
+    .replace(/\[\s*(?:your|the)?\s*(?:name|institution|university|college|organization|organisation)\s*\]/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([,.!?;:])/g, '$1')
+    .trim();
+}
+
 // ------------------------------------------------------------
 // Generation
 // ------------------------------------------------------------
@@ -50,8 +66,8 @@ export async function generatePersonalizedEmail(profileId, campaignId) {
   const personalization = {
     profileId,
     campaignId: campaign.id,
-    subject: result.subject || '',
-    body: result.body || '',
+    subject: cleanGeneratedDraft(result.subject || ''),
+    body: cleanGeneratedDraft(result.body || ''),
     // Evidence is validated against the profile's real enrichment rows: ids the
     // model invented (not traceable to a fact) are dropped, and every kept item
     // carries the real source/url/relationship so the trace is auditable.

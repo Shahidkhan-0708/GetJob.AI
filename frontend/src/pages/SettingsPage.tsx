@@ -75,16 +75,16 @@ export const SettingsPage: React.FC = () => {
             <p className="flex items-start gap-2">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
               <span>
-                All <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs">/api/*</code> routes require the admin API key
-                (<code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs">x-api-key</code> header) unless the backend runs in development mode
-                with the bypass header.
+                All <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs">/api/*</code> routes require a Supabase JWT.
+                The admin API key is server-side only and is never shipped to the browser.
               </span>
             </p>
             <p className="flex items-start gap-2">
               <Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <span>
-                For a production build, set <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs">VITE_ADMIN_API_KEY</code> at build time so the
-                bundle sends the key automatically. In development, the Vite proxy forwards <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs">/api</code> to
+                This legacy frontend has no Supabase login yet, so it only works against a local
+                development backend with the explicit dev bypass enabled. Use the primary
+                console in <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs">f/</code> in production. In development, the Vite proxy forwards <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs">/api</code> to
                 <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-xs"> localhost:5000</code>.
               </span>
             </p>

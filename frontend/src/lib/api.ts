@@ -4,7 +4,6 @@
 // In production, the Express server serves the built app on the same origin.
 // ---------------------------------------------------------------------------
 
-const ADMIN_API_KEY = (import.meta.env.VITE_ADMIN_API_KEY as string | undefined) || ''
 
 export class ApiError extends Error {
   status: number
@@ -19,11 +18,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     ...(options.headers as Record<string, string> | undefined),
   }
 
-  // In dev the backend (NODE_ENV=development) accepts x-bypass-auth.
-  // For a production build, set VITE_ADMIN_API_KEY at build time.
-  if (ADMIN_API_KEY) {
-    headers['x-api-key'] = ADMIN_API_KEY
-  } else if (import.meta.env.DEV) {
+  // Auth: Supabase JWT only (see f/src/lib/api.ts). The admin API key is
+  // server-side only and must never be embedded in a browser bundle.
+  // In dev the backend accepts x-bypass-auth only with explicit opt-in.
+  if (import.meta.env.DEV) {
     headers['x-bypass-auth'] = 'true'
   }
 

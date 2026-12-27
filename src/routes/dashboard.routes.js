@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/supabase-auth.js';
 import { getUserProfile, attachUserProfile, invalidateProfileCache } from '../middleware/rbac.js';
 import { logger } from '../utils/logger.js';
 import { getSupabaseClient } from '../db/client.js';
+import { aggregateOutreachStats } from '../services/dashboard-stats.js';
 import { config } from '../config/env.js';
 import { getOAuth2Client } from '../integrations/gmail/client.js';
 import { getProfile } from '../db/profiles.js';
@@ -258,56 +259,15 @@ dashboardRouter.get('/dashboard/stats', requireAuth, async (req, res) => {
       .select('id', { count: 'exact', head: true });
     if (camErr) throw camErr;
 
-    // ONE canonical query drives every delivery metric. Every rate below is
-    // derived from this same row set (never mixed with a second, differently
-    // filtered query), and percentages are clamped so the UI can never show
-    // impossible values like "3 of 2 delivered" or 150%.
-    //
-    // Definitions (per the product audit):
-    //   sent     = emails accepted by the provider (status in the sent set)
-    //   delivered= confirmed delivery via provider webhook
-    //   bounced  = confirmed bounce via provider webhook
-    //   failed   = provider rejected / blocked (hard failure)
-    //   pending  = accepted by provider, delivery unconfirmed
-    // Invariants enforced here: delivered <= sent, replied <= sent, bounced <= sent.
+    // ONE canonical query + ONE aggregation (dashboard-stats.js) drive
+    // every send/delivery metric: sentTotal (all time), sentToday (IST
+    // cap window), delivered (reply counts as proof of delivery).
     const { data: outreach, error: oErr } = await supabase
       .from('outreach')
-      .select('status, ai_category, delivery_status');
+      .select('status, ai_category, delivery_status, sent_at, reply_received_at');
     if (oErr) throw oErr;
-
-    const SENT_STATUSES = ['Sent', 'Delivered', 'Follow-up 1', 'Follow-up 2', 'Replied', 'Closed'];
-    const byStatus = {};
-    let sent = 0, replied = 0, ready = 0;
-    let delivered = 0, bounced = 0, failed = 0, deliveryPending = 0;
-    for (const row of outreach || []) {
-      byStatus[row.status] = (byStatus[row.status] || 0) + 1;
-      if (SENT_STATUSES.includes(row.status)) sent += 1;
-      if (row.status === 'Replied' || (row.ai_category && row.ai_category !== 'OTHER')) replied += 1;
-      if (['Ready', 'Claimed'].includes(row.status)) ready += 1;
-
-      // Delivery buckets only make sense for rows that were actually sent;
-      // rows still Ready/Claimed/Error stay out of the delivery math entirely.
-      if (SENT_STATUSES.includes(row.status)) {
-        if (row.delivery_status === 'Delivered') delivered += 1;
-        else if (row.delivery_status === 'Bounced') bounced += 1;
-        else if (row.delivery_status === 'Failed' || row.delivery_status === 'Blocked') failed += 1;
-        else deliveryPending += 1; // Sent / Pending / Queued — accepted, unconfirmed
-      }
-    }
-
-    const rate = (n) => (sent > 0 ? Math.min(100, Math.round((n / sent) * 100)) : 0);
-    // Clamp numerators defensively so even skewed legacy rows can never
-    // produce delivered > sent in the response payload.
-    const delivery = {
-      sent,
-      delivered: Math.min(delivered, sent),
-      bounced: Math.min(bounced, sent),
-      failed: Math.min(failed, sent),
-      pending: Math.max(0, sent - Math.min(delivered, sent) - Math.min(bounced, sent) - Math.min(failed, sent)),
-      deliveryRate: rate(delivered),
-      bounceRate: rate(bounced),
-      replyRate: rate(replied),
-    };
+    const agg = aggregateOutreachStats(outreach || []);
+    const { sent, replied, ready, byStatus, delivery } = agg;
 
     const { data: pending, error: pErr } = await supabase
       .from('personalization_results')
@@ -330,7 +290,7 @@ dashboardRouter.get('/dashboard/stats', requireAuth, async (req, res) => {
       stats: {
         contacts: contacts || 0,
         campaigns: campaignCount || 0,
-        outreach: { total: (outreach || []).length, sent, replied, ready, byStatus, delivery },
+        outreach: { total: agg.total, sent, sentTotal: agg.sentTotal, sentToday: agg.sentToday, replied, ready, byStatus, delivery },
         reviewQueue: (pending || []).length,
         importJobs: importByStatus,
         config: {
@@ -535,6 +495,14 @@ async function checkGmail() {
     const { token } = await oauth2Client.getAccessToken();
     return token ? healthResult('connected', 'OAuth token valid') : healthResult('error', 'token refresh returned no token');
   } catch (err) {
+    // A revoked/expired grant cannot be fixed in code; say exactly what
+    // the admin must do instead of surfacing raw invalid_grant text.
+    if (/invalid_grant/i.test(err.message || '')) {
+      return healthResult(
+        'error',
+        'Gmail authorization expired or revoked — reconnect required. Admin: set ENABLE_GMAIL_OAUTH_SETUP=true for one session, open /auth/google, save the new GMAIL_REFRESH_TOKEN, then set it back to false.',
+      );
+    }
     return healthResult('error', `OAuth token refresh failed: ${err.message}`);
   }
 }

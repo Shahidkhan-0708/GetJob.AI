@@ -246,10 +246,11 @@ export const LoadingState: React.FC<{ label?: string }> = ({ label = 'Loading…
   </div>
 )
 
+const RAW_ERROR = /Cannot read properties|is not a function|is not iterable|undefined is not|null is not/
 export const ErrorState: React.FC<{ message: string; onRetry?: () => void }> = ({ message, onRetry }) => (
   <div className="card-n rounded-[20px] p-8 flex flex-col items-center gap-4 text-center">
     <p className="font-display text-[18px] text-terra-ink">Something went wrong</p>
-    <p className="font-mono text-[11px] text-faint max-w-[50ch]">{message}</p>
+    <p className="font-mono text-[11px] text-faint max-w-[50ch]">{RAW_ERROR.test(message || '') ? 'This data could not be loaded. Please retry.' : message}</p>
     {onRetry && (
       <Pressable onClick={onRetry} className="press raised-sm rounded-full px-5 py-2 text-[13px] font-semibold text-ink-dim">
         Retry

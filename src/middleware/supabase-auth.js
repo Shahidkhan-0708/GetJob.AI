@@ -1,8 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
+import { timingSafeEqual } from 'crypto';
 import { config } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
 let supabaseAuth = null;
+
+// Test seam: API tests inject a fake auth client (token -> user map).
+// Production code never calls this.
+export function setSupabaseAuthForTests(client) {
+  supabaseAuth = client;
+}
 
 function getSupabaseAuth() {
   if (supabaseAuth) return supabaseAuth;
@@ -20,18 +27,26 @@ function getSupabaseAuth() {
  * Middleware: verify a Supabase JWT from the Authorization header.
  * Attaches req.user = { id, email, role } on success.
  *
- * Falls back to x-api-key / x-bypass-auth for backward compatibility
- * (the V2 console bakes in VITE_ADMIN_API_KEY and sends x-api-key).
+ * The browser console authenticates with a Supabase JWT only. The admin
+ * API key is a server-side credential for cron/manual triggers and must
+ * never be shipped in a frontend bundle.
  */
+export function isValidAdminApiKey(candidate) {
+  const expected = config.security.adminApiKey;
+  if (!candidate || !expected) return false;
+  const a = Buffer.from(String(candidate));
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 export async function requireAuth(req, res, next) {
   // --- backward-compat: API key bypass (V2 console, cron triggers) ---
-  if (config.env === 'development' && req.headers['x-bypass-auth'] === 'true') {
+  if (config.allowDevAuthBypass && req.headers['x-bypass-auth'] === 'true') {
     req.user = { id: 'dev-bypass', email: 'dev@local', role: 'admin' };
     return next();
   }
 
   const apiKey = req.headers['x-api-key'] || req.headers['apikey'];
-  if (apiKey && apiKey === config.security.adminApiKey) {
+  if (isValidAdminApiKey(apiKey)) {
     req.user = { id: 'api-key', email: 'api@key', role: 'admin' };
     return next();
   }

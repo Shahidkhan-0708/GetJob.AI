@@ -29,13 +29,13 @@ export const PipelinePage: React.FC = () => {
   const enriched = profiles.filter(p => p.enrichmentCount > 0).length
   const personalized = profiles.filter(p => p.personalizationStatus != null).length
   const inReview = reviewQueue.length || stats?.reviewQueue || 0
-  const sent = stats?.outreach.sent ?? 0
-  const replied = stats?.outreach.replied ?? 0
+  const sent = stats?.outreach?.sent ?? 0
+  const replied = stats?.outreach?.replied ?? 0
   // Delivery/bounce rates come from the backend's canonical computation
   // (single query, delivered <= sent enforced) — never re-derived here.
-  const deliveryPct = stats?.outreach.delivery?.deliveryRate ?? 0
-  const bouncePct = stats?.outreach.delivery?.bounceRate ?? 0
-  const replyPct = stats?.outreach.delivery?.replyRate ?? (sent > 0 ? Math.round((replied / sent) * 100) : 0)
+  const deliveryPct = stats?.outreach?.delivery?.deliveryRate ?? 0
+  const bouncePct = stats?.outreach?.delivery?.bounceRate ?? 0
+  const replyPct = stats?.outreach?.delivery?.replyRate ?? (sent > 0 ? Math.round((replied / sent) * 100) : 0)
 
   const chain = [
     { label: 'Imported', icon: stageIcon('import'), value: contacts },
@@ -100,7 +100,7 @@ export const PipelinePage: React.FC = () => {
         <Card className="px-8 py-6">
           <div className="flex items-center justify-between mb-5">
             <SectionTitle>Health</SectionTitle>
-            <MonoLabel>LIVE · {stats?.outreach.total ?? 0} OUTREACH RECORDS</MonoLabel>
+            <MonoLabel>LIVE · {stats?.outreach?.total ?? 0} OUTREACH RECORDS</MonoLabel>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             <HealthDial label="Delivery" value={deliveryPct} read={sent > 0 ? `${deliveryPct}%` : '—'} unit="confirmed" color="#7FB069" />

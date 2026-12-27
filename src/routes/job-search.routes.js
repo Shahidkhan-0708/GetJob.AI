@@ -4,6 +4,12 @@ import { requireAuth } from '../middleware/supabase-auth.js';
 import { requireModule } from '../middleware/rbac.js';
 import { getSupabaseClient } from '../db/client.js';
 import { logger } from '../utils/logger.js';
+import {
+  DEFAULT_DISCOVERY_SOURCES,
+  discoverJobsFromSource,
+  saveDiscoveredJobs,
+} from '../services/job-discovery.service.js';
+import { enqueueIngestionJobs } from '../services/ingestion-queue.service.js';
 
 export const jobSearchRouter = express.Router();
 
@@ -65,24 +71,20 @@ jobSearchRouter.post('/jobs', async (req, res) => {
     }
 
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
-      .from('jobs')
-      .insert({
-        user_id: req.user.id,
-        title,
-        company,
-        location: location || null,
-        url: url || null,
-        description: description || null,
-        salary_range: salary_range || null,
-        source: source || null,
-        status: 'discovered',
-      })
-      .select()
-      .single();
-
-    if (error) throw error;
-    res.status(201).json({ success: true, job: data });
+    const { saved } = await saveDiscoveredJobs(supabase, req.user.id, [{
+      title, company, location, url, description, source,
+    }], { limit: 1 });
+    if (saved.length === 0) {
+      return res.status(200).json({ success: true, duplicate: true, job: null });
+    }
+    // salary_range is not part of discovery rows; persist it when provided.
+    let job = saved[0];
+    if (salary_range) {
+      const { data: updated } = await supabase
+        .from('jobs').update({ salary_range }).eq('id', job.id).select().single();
+      if (updated) job = updated;
+    }
+    res.status(201).json({ success: true, job });
   } catch (err) {
     fail(res, err, 'Error saving job');
   }
@@ -1299,161 +1301,62 @@ jobSearchRouter.post('/jobs/discover', async (req, res) => {
     const roleKeywords = role.toLowerCase().split(/\s+/).filter(Boolean);
     const locationKeyword = (location || '').toLowerCase().trim();
 
-    const defaultSources = [
-      { type: 'greenhouse', token: 'stripe', company: 'Stripe' },
-      { type: 'greenhouse', token: 'vercel', company: 'Vercel' },
-      { type: 'greenhouse', token: 'figma', company: 'Figma' },
-      { type: 'greenhouse', token: 'gitlab', company: 'GitLab' },
-      { type: 'greenhouse', token: 'openai', company: 'OpenAI' },
-      { type: 'greenhouse', token: 'razorpay', company: 'Razorpay' },
-      { type: 'greenhouse', token: 'postman', company: 'Postman' },
-      { type: 'greenhouse', token: 'hashicorp', company: 'HashiCorp' },
-      { type: 'lever', token: 'spotify', company: 'Spotify' },
-      { type: 'lever', token: 'palantir', company: 'Palantir' },
-      { type: 'lever', token: 'datadog', company: 'Datadog' },
-      { type: 'lever', token: 'twitch', company: 'Twitch' },
-      { type: 'ashby', token: 'ramp', company: 'Ramp' },
-      { type: 'ashby', token: 'linear', company: 'Linear' },
-      { type: 'ashby', token: 'cursor', company: 'Cursor' },
-      { type: 'ashby', token: 'replit', company: 'Replit' },
-    ];
-
     const sourcesToScan = (boards && Array.isArray(boards) && boards.length > 0)
-      ? defaultSources.filter(s => boards.includes(s.token) || boards.includes(s.company.toLowerCase()))
-      : defaultSources;
+      ? DEFAULT_DISCOVERY_SOURCES.filter(s => boards.includes(s.token) || boards.includes(s.company.toLowerCase()))
+      : DEFAULT_DISCOVERY_SOURCES;
 
+    // Each board is retried with backoff inside discoverJobsFromSource.
+    // A board that still fails is reported in failedSources (dead-letter
+    // surface for the synchronous path) instead of silently returning 0.
+    const settled = await Promise.allSettled(
+      sourcesToScan.map((src) => discoverJobsFromSource(src, { role, location: location || '' })),
+    );
     const discoveredJobs = [];
-
-    const fetchPromises = sourcesToScan.map(async (src) => {
-      try {
-        if (src.type === 'greenhouse') {
-          const resp = await fetch(`https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(src.token)}/jobs?content=true`, {
-            headers: { Accept: 'application/json' },
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!resp.ok) return;
-          const data = await resp.json();
-          for (const j of data.jobs || []) {
-            const titleLower = (j.title || '').toLowerCase();
-            const matchesRole = roleKeywords.some(kw => titleLower.includes(kw));
-            if (!matchesRole) continue;
-
-            const locName = j.location?.name || '';
-            if (locationKeyword && !locName.toLowerCase().includes(locationKeyword) && !titleLower.includes(locationKeyword)) {
-              continue;
-            }
-
-            discoveredJobs.push({
-              title: j.title,
-              company: src.company,
-              location: locName || 'Remote / Unspecified',
-              url: j.absolute_url,
-              description: (j.content || '').replace(/<[^>]+>/g, ' ').slice(0, 4000).trim(),
-              source: 'Greenhouse',
-            });
-          }
-        } else if (src.type === 'lever') {
-          const resp = await fetch(`https://api.lever.co/v0/postings/${encodeURIComponent(src.token)}?mode=json`, {
-            headers: { Accept: 'application/json' },
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!resp.ok) return;
-          const data = await resp.json();
-          for (const j of (Array.isArray(data) ? data : [])) {
-            const titleLower = (j.text || '').toLowerCase();
-            const matchesRole = roleKeywords.some(kw => titleLower.includes(kw));
-            if (!matchesRole) continue;
-
-            const locName = j.categories?.location || '';
-            if (locationKeyword && !locName.toLowerCase().includes(locationKeyword) && !titleLower.includes(locationKeyword)) {
-              continue;
-            }
-
-            discoveredJobs.push({
-              title: j.text,
-              company: src.company,
-              location: locName || 'Remote / Unspecified',
-              url: j.hostedUrl || j.applyUrl,
-              description: (j.descriptionPlain || j.description || '').slice(0, 4000).trim(),
-              source: 'Lever',
-            });
-          }
-        } else if (src.type === 'ashby') {
-          const resp = await fetch(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(src.token)}`, {
-            headers: { Accept: 'application/json' },
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!resp.ok) return;
-          const data = await resp.json();
-          for (const j of (data.jobs || [])) {
-            const titleLower = (j.title || '').toLowerCase();
-            const matchesRole = roleKeywords.some(kw => titleLower.includes(kw));
-            if (!matchesRole) continue;
-
-            const locName = j.location || j.secondaryLocations?.map(l => l.location).join(', ') || '';
-            if (locationKeyword && !locName.toLowerCase().includes(locationKeyword) && !titleLower.includes(locationKeyword)) {
-              continue;
-            }
-
-            discoveredJobs.push({
-              title: j.title,
-              company: src.company,
-              location: locName || 'Remote / Unspecified',
-              url: j.jobUrl || `https://jobs.ashbyhq.com/${src.token}/${j.id}`,
-              description: (j.descriptionPlain || '').slice(0, 4000).trim(),
-              source: 'Ashby',
-            });
-          }
-        }
-      } catch (err) {
-        logger.warn(`Discovery probe failed for ${src.company} (${src.type}): ${err.message}`);
+    const failedSources = [];
+    settled.forEach((outcome, i) => {
+      if (outcome.status === 'fulfilled') discoveredJobs.push(...outcome.value);
+      else {
+        failedSources.push({ source: sourcesToScan[i].type, token: sourcesToScan[i].token, error: outcome.reason.message });
+        logger.error(`Discovery failed for ${sourcesToScan[i].company} after retries: ${outcome.reason.message}`);
       }
     });
 
-    await Promise.all(fetchPromises);
-
     const supabase = getSupabaseClient();
-    const savedJobs = [];
-
-    for (const job of discoveredJobs.slice(0, 30)) {
-      const { data: existing } = await supabase
-        .from('jobs')
-        .select('id')
-        .eq('user_id', req.user.id)
-        .eq('company', job.company)
-        .eq('title', job.title)
-        .limit(1);
-
-      if (existing && existing.length > 0) continue;
-
-      const { data, error } = await supabase
-        .from('jobs')
-        .insert({
-          user_id: req.user.id,
-          title: job.title,
-          company: job.company,
-          location: job.location,
-          url: job.url,
-          description: job.description,
-          source: job.source,
-          status: 'discovered',
-        })
-        .select()
-        .single();
-
-      if (!error && data) {
-        savedJobs.push(data);
-      }
-    }
+    const { saved: savedJobs, duplicatesSkipped } = await saveDiscoveredJobs(
+      supabase, req.user.id, discoveredJobs,
+    );
 
     res.json({
       success: true,
       found: discoveredJobs.length,
       saved: savedJobs.length,
+      duplicatesSkipped,
+      failedSources,
       jobs: savedJobs,
     });
   } catch (err) {
     fail(res, err, 'Error running multi-source discovery');
+  }
+});
+
+// POST /api/jobs/discover/async — enqueue discovery scans on the
+// Postgres ingestion queue (pending -> processing -> completed/failed/
+// dead_letter). The ingestion worker cron drains them with backoff.
+jobSearchRouter.post('/jobs/discover/async', async (req, res) => {
+  try {
+    const { role, location, boards } = req.body;
+    if (!role || typeof role !== 'string' || role.trim().length === 0) {
+      return res.status(400).json({ error: 'role is required for job discovery.' });
+    }
+    const sources = (boards && Array.isArray(boards) && boards.length > 0)
+      ? DEFAULT_DISCOVERY_SOURCES.filter(s => boards.includes(s.token) || boards.includes(s.company.toLowerCase()))
+      : DEFAULT_DISCOVERY_SOURCES;
+    const queued = await enqueueIngestionJobs(getSupabaseClient(), req.user.id, sources, {
+      role, location: location || '',
+    });
+    res.status(202).json({ success: true, queued: queued.length, ingestionJobIds: queued.map((j) => j.id) });
+  } catch (err) {
+    fail(res, err, 'Error enqueueing discovery jobs (is the ingestion_jobs migration applied?)');
   }
 });
 
@@ -1482,47 +1385,30 @@ jobSearchRouter.post('/jobs/:id/apply-direct', async (req, res) => {
 
     const { data: resume } = await resumeQuery;
 
-    const { data: existingApp } = await supabase
-      .from('applications')
-      .select('id')
-      .eq('user_id', req.user.id)
-      .eq('job_id', job.id)
-      .limit(1);
-
-    let applicationRecord;
     const now = new Date().toISOString();
 
-    if (existingApp && existingApp.length > 0) {
-      const { data: updated } = await supabase
-        .from('applications')
-        .update({
-          status: 'applied',
-          applied_at: now,
-          cover_letter: cover_letter || undefined,
-          resume_version: resume?.filename || undefined,
-          notes: notes || 'Applied via direct platform submission',
-        })
-        .eq('id', existingApp[0].id)
-        .select('*, jobs(*)')
-        .single();
-      applicationRecord = updated;
-    } else {
-      const { data: inserted, error: aErr } = await supabase
-        .from('applications')
-        .insert({
+    // Idempotent upsert: the unique index on (user_id, job_id)
+    // (db/migrations/20240101001400_applications_unique_user_job.sql) is the
+    // referee, so concurrent retries converge on one application row instead
+    // of racing a check-then-insert. Optional fields are only sent when
+    // provided, so a bare retry never blanks an earlier cover letter/resume.
+    const { data: applicationRecord, error: aErr } = await supabase
+      .from('applications')
+      .upsert(
+        {
           user_id: req.user.id,
           job_id: job.id,
           status: 'applied',
           applied_at: now,
-          cover_letter: cover_letter || null,
-          resume_version: resume?.filename || null,
+          ...(cover_letter ? { cover_letter } : {}),
+          ...(resume?.filename ? { resume_version: resume.filename } : {}),
           notes: notes || 'Applied via direct platform submission',
-        })
-        .select('*, jobs(*)')
-        .single();
-      if (aErr) throw aErr;
-      applicationRecord = inserted;
-    }
+        },
+        { onConflict: 'user_id,job_id' }
+      )
+      .select('*, jobs(*)')
+      .single();
+    if (aErr) throw aErr;
 
     await supabase
       .from('jobs')

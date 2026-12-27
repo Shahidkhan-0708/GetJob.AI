@@ -9,6 +9,10 @@ import { PageTransition } from '@/components/PageTransition'
 import LoginPage from '@/pages/LoginPage'
 import SignupPage from '@/pages/SignupPage'
 import LandingPage from '@/pages/LandingPage'
+import ForgotPasswordPage from '@/pages/ForgotPasswordPage'
+import ResetPasswordPage from '@/pages/ResetPasswordPage'
+import NotFoundPage from '@/pages/NotFoundPage'
+import { PrivacyPage, TermsPage } from '@/pages/LegalPages'
 
 // Route-level code splitting: each page loads in its own chunk so the initial
 // bundle stays small and only what's visited is downloaded.
@@ -26,6 +30,7 @@ const CampaignsPage = lazy(() => import('@/pages/CampaignsPage').then(m => ({ de
 const CampaignDetailPage = lazy(() => import('@/pages/CampaignDetailPage').then(m => ({ default: m.CampaignDetailPage })))
 const BulkSendPage = lazy(() => import('@/pages/BulkSendPage').then(m => ({ default: m.BulkSendPage })))
 const AlumniPage = lazy(() => import('@/pages/AlumniPage').then(m => ({ default: m.AlumniPage })))
+const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(m => ({ default: m.SettingsPage })))
 
 // Job Search module pages (lazy-loaded)
 const JobDashboardPage = lazy(() => import('@/pages/jobs/JobDashboardPage').then(m => ({ default: m.JobDashboardPage })))
@@ -63,6 +68,10 @@ function App() {
       {/* Public auth routes (no shell, no auth required) */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/signup" element={<SignupPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/terms" element={<TermsPage />} />
 
       {/* Protected dashboard routes — Outreach module, gated by ModuleGuard */}
       <Route path="/dashboard" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="outreach"><DashboardPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
@@ -92,9 +101,13 @@ function App() {
       <Route path="/jobs/tracking" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="job_search"><JobTrackingPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
       <Route path="/jobs/vault" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><ModuleGuard module="job_search"><CandidateVaultPage /></ModuleGuard></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
 
+      {/* Account settings — authenticated, not module-gated, so it stays
+          reachable when permissions fail to load. */}
+      <Route path="/settings" element={<AuthGuard><UserProfileProvider><AppShell><AnimatedPage><Suspense fallback={<LoadingState label="Loading…" />}><SettingsPage /></Suspense></AnimatedPage></AppShell></UserProfileProvider></AuthGuard>} />
+
       {/* Root renders the marketing Hero landing page */}
       <Route path="/" element={<LandingPage />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )
 }
