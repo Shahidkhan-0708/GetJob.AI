@@ -72,7 +72,7 @@ export function JobTrackingPage() {
             <FunnelBar label="Interviewing" value={stats?.byStatus?.interviewing || 0} total={total} color="bg-amber" />
             <FunnelBar label="Offered" value={stats?.byStatus?.offered || 0} total={total} color="bg-sage-bright" />
           </div>
-          <div className="grid grid-cols-3 gap-4 mt-6 pt-4 border-t border-ink/5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6 pt-4 border-t border-ink/5">
             <div className="text-center">
               <p className="font-mono text-xl text-ink">{stats?.totalApplications || 0}</p>
               <p className="text-[10px] text-ink-dim uppercase tracking-wider">Applications</p>

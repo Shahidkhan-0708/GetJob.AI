@@ -82,8 +82,8 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
 
   return (
     <Card className={className}>
-      <div className="flex items-start gap-8">
-        <div className="shrink-0">
+      <div className="flex flex-col sm:flex-row items-start gap-6 sm:gap-8">
+        <div className="shrink-0 min-w-0">
           <MonoLabel>Send window</MonoLabel>
           <p className="font-display font-light text-[64px] leading-none text-ink mt-2">
             <CountUp to={sentToday} duration={1500} delay={300} />
@@ -94,7 +94,7 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
           </span>
         </div>
 
-        <div className="flex-1 min-w-0 pt-1">
+        <div className="flex-1 min-w-0 w-full pt-1">
           {/* hourly activity graph — real sent_at distribution */}
           <div className="recessed rounded-[16px] p-3">
             <div className="relative h-[108px] rounded-[10px]">
@@ -137,7 +137,7 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
           </div>
 
           {/* pacing — configured capacity vs actual measured throughput */}
-          <div className="grid grid-cols-2 gap-6 mt-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6 mt-5">
             <PacingRow label="Configured capacity" value={`up to ${capacityPerHour}/hr`} sub={`${concurrency} parallel · ${delaySec}s min delay`} color="#E8A552" />
             <PacingRow
               label="Measured pace"
@@ -148,7 +148,7 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
           </div>
 
           {/* stats row — real derived values */}
-          <div className="flex items-center justify-between mt-6 pt-4 border-t border-fainter">
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-4 mt-6 pt-4 border-t border-fainter">
             <MiniStat label="peak hour today" value={peak >= 0 ? `${String(peak + 9).padStart(2, '0')}:00 IST · ${hourly.max} sent` : '—'} tone="#4a4239" />
             <MiniStat label="avg gap (24h)" value={avgGapSec != null ? `${avgGapSec}s` : '—'} tone="#4a4239" />
             <MiniStat label="bounces" value={String(bounces)} tone={bounces > 0 ? '#C4715A' : '#4a4239'} />
@@ -162,7 +162,7 @@ export const SendWindowCard: React.FC<{ className?: string }> = ({ className }) 
 
 const PacingRow: React.FC<{ label: string; value: string; sub: string; color: string }> = ({ label, value, sub, color }) => (
   <div>
-    <div className="flex justify-between items-baseline mb-1">
+    <div className="flex flex-wrap justify-between items-baseline gap-x-3 mb-1">
       <span className="text-[12px] text-ink-dim font-semibold">{label}</span>
       <span className="font-mono text-[12px]" style={{ color }}>{value}</span>
     </div>
@@ -251,7 +251,7 @@ export const PipelineStack: React.FC<{ stages: StageDatum[]; className?: string 
           // (never a misleading -100% / +infinity).
           const drop = i === 0 || prev === 0 ? '—' : `${Math.round(((s.value - prev) / prev) * 100)}%`
           return (
-            <div key={s.key} className="mix flex items-center gap-4">
+            <div key={s.key} className="mix flex items-center gap-2.5 sm:gap-4">
               <span
                 className={cn(
                   'w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0 text-[14px]',
@@ -261,17 +261,17 @@ export const PipelineStack: React.FC<{ stages: StageDatum[]; className?: string 
               >
                 {s.icon}
               </span>
-              <span className="font-display text-[15px] text-ink w-[124px] shrink-0">{s.label}</span>
+              <span className="font-display text-[13px] sm:text-[15px] text-ink w-[86px] sm:w-[124px] shrink-0 truncate">{s.label}</span>
               <div className="recessed-sm h-5 rounded-full flex-1 p-1">
                 <GrowingBar width={pct} color={s.color} delay={400 + i * 70} />
               </div>
               <span
-                className="font-mono text-[13px] w-[52px] text-right shrink-0 num-tabular"
+                className="font-mono text-[13px] w-[40px] sm:w-[52px] text-right shrink-0 num-tabular"
                 style={{ color: s.key === 'review' ? '#E8A552' : '#4a4239' }}
               >
                 {s.value.toLocaleString()}
               </span>
-              <span className="font-mono text-[11px] text-faint w-[42px] text-right shrink-0">{drop}</span>
+              <span className="hidden sm:block font-mono text-[11px] text-faint w-[42px] text-right shrink-0">{drop}</span>
             </div>
           )
         })}
@@ -317,7 +317,7 @@ export const ApprovalList: React.FC<{
         {items.slice(0, 4).map((it, i) => (
           <div key={it.id}>
             {i > 0 && <div className="h-[1px] bg-fainter/70 mb-4" />}
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2.5 sm:gap-4">
               <Avatar initials={initialsOf(it.name)} tone={it.needsHuman ? 'terra' : 'default'} />
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-semibold text-ink truncate">
@@ -485,7 +485,7 @@ export const PipelineChain: React.FC<{
   className?: string
 }> = ({ stages, className }) => {
   return (
-  <div className={cn('flex items-start justify-between gap-0 px-2 -mt-2', className)}>
+  <div className={cn('flex items-start justify-between gap-0 px-2 -mt-2 overflow-x-auto pb-2 max-w-full', className)}>
     {stages.map((s, i) => (
       <React.Fragment key={s.label}>
         <div
@@ -556,12 +556,12 @@ export function conversionLabel(prev: number, cur: number): string | null {
 
 /* status row used inside dashboard hero band */
 export const HeroStatusRow: React.FC<{ onOpenReview: () => void; onSend: () => void }> = ({ onOpenReview, onSend }) => (
-  <div className="flex items-end justify-between gap-8">
+  <div className="flex flex-wrap items-end justify-between gap-4 sm:gap-8">
     <div>
       <p className="font-display font-light text-[34px] leading-tight text-white max-w-[15ch]">
         <QueueDraftCount /> drafts are waiting on you.
       </p>
-      <div className="flex items-center gap-3 mt-5">
+      <div className="flex flex-wrap items-center gap-3 mt-5">
         <Pressable onClick={onOpenReview} className="press bg-white text-[#14202a] text-[14px] font-semibold px-6 py-3 rounded-[999px]">
           Open review queue
         </Pressable>
@@ -647,7 +647,7 @@ export const StatusBreakdown: React.FC<{ className?: string }> = ({ className })
         <div className="flex flex-col gap-3">
           {byStatus.map(([status, count], i) => (
             <div key={status} className="flex items-center gap-3">
-              <span className="w-32 shrink-0 text-[12px] font-semibold text-ink-dim">{status}</span>
+              <span className="w-24 sm:w-32 shrink-0 text-[12px] font-semibold text-ink-dim truncate">{status}</span>
               <div className="recessed-sm h-4 rounded-full flex-1 p-[3px]">
                 <GrowingBar width={total ? (count / total) * 100 : 0} color={statusColor(status)} delay={300 + i * 60} />
               </div>

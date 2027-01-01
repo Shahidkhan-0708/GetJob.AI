@@ -8,7 +8,7 @@ import { Pressable, GrowingBar } from '@/components/motion'
 /* ------------------------------------------------------------------ */
 
 export const Card: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({ className, children, ...rest }) => (
-  <div className={cn('card-n rounded-[20px] p-7', className)} {...rest}>
+  <div className={cn('card-n rounded-[20px] p-5 sm:p-7 min-w-0', className)} {...rest}>
     {children}
   </div>
 )

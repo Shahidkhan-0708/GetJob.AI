@@ -59,14 +59,14 @@ export const PipelinePage: React.FC = () => {
     <div className="flex flex-col gap-7">
       {/* cinematic band */}
       <RiseIn>
-        <section className="relative rounded-[28px] overflow-hidden h-[400px]">
+        <section className="relative rounded-[28px] overflow-hidden min-h-[400px] sm:h-[400px]">
           <img alt="Layered dusk mountain ridges" src={BAND_IMG} className="absolute inset-0 w-full h-full object-cover" />
           <div className="absolute inset-0 scrim" />
           <div
             className="absolute inset-0"
             style={{ background: 'radial-gradient(120% 90% at 50% 45%, rgba(8,12,17,0) 35%, rgba(8,12,17,.45) 100%)' }}
           />
-          <div className="relative h-full flex flex-col justify-between px-8 py-7">
+          <div className="relative h-full flex flex-col justify-between px-4 py-6 sm:px-8 sm:py-7">
             {/* top row */}              <div className="flex items-start justify-between">
               <div className="glass rounded-[999px] px-4 py-2 flex items-center gap-2.5">
                 <StatusDot color="#9fd187" pulse />
@@ -97,7 +97,7 @@ export const PipelinePage: React.FC = () => {
 
       {/* health dials — real rates from outreach delivery_status / reply counts */}
       <RiseIn delay={140}>
-        <Card className="px-8 py-6">
+        <Card className="px-5 py-6 sm:px-8">
           <div className="flex items-center justify-between mb-5">
             <SectionTitle>Health</SectionTitle>
             <MonoLabel>LIVE · {stats?.outreach?.total ?? 0} OUTREACH RECORDS</MonoLabel>
