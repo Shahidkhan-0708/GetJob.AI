@@ -47,7 +47,7 @@ export const PeoplePage: React.FC = () => {
             <p className="text-[13px] text-faint mt-0.5">{contacts.length} contacts in the database</p>
           </div>
           <div className="flex items-center gap-3">
-            <div className="recessed-sm rounded-[999px] flex items-center gap-2 px-4 py-2.5 w-72">
+            <div className="recessed-sm rounded-[999px] flex items-center gap-2 px-4 py-2.5 w-full sm:w-72 max-w-full">
               <Search className="h-4 w-4 text-faint shrink-0" />
               <input
                 value={query}

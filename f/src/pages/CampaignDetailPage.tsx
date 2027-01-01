@@ -62,7 +62,7 @@ export const CampaignDetailPage: React.FC = () => {
             <Card>
               <SectionTitle>{campaign.name}</SectionTitle>
               <p className="text-[13px] text-faint mt-1 mb-6">{campaign.description || 'No description'}</p>
-              <div className="grid grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
                 <Metric label="enrolled" value={campaign.total} color="#5B7DB1" />
                 <Metric label="sent" value={campaign.sent} color="#7FB069" />
                 <Metric label="replies" value={campaign.replied} color="#E8A552" />

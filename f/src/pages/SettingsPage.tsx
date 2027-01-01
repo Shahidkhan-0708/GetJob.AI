@@ -61,7 +61,7 @@ export const SettingsPage: React.FC = () => {
         </Card>
       </RiseIn>
 
-      <div className="grid grid-cols-2 gap-7 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-7 items-start">
         <RiseIn delay={120}>
           <Card>
             <SectionTitle className="text-[18px]">AI model</SectionTitle>

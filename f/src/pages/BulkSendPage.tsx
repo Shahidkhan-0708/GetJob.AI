@@ -96,7 +96,7 @@ export const BulkSendPage: React.FC = () => {
               ))}
             </div>
 
-            <div className="mt-6 recessed rounded-[16px] p-5 flex items-center justify-between">
+            <div className="mt-6 recessed rounded-[16px] p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <MonoLabel>Final send count</MonoLabel>
                 <p className="font-display font-light text-[40px] leading-none text-ink mt-2">

@@ -293,7 +293,7 @@ export const ResearchPage: React.FC = () => {
 
                   {/* live stage list while running */}
                   {status === 'running' && (
-                    <div className="mt-5 pt-5 border-t border-fainter/60 grid grid-cols-2 md:grid-cols-4 gap-2">
+                    <div className="mt-5 pt-5 border-t border-fainter/60 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
                       {PIPELINE_STAGES.map(s => {
                         const st = stageState(job, s.key)
                         return (

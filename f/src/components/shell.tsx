@@ -523,7 +523,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   })
 
   return (
-    <div className="min-h-screen w-full bg-paper text-ink px-4 py-4 lg:px-7 lg:py-7 font-body">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-paper text-ink px-4 py-4 lg:px-7 lg:py-7 font-body">
       <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-7 items-start max-w-[1720px] mx-auto">
         {/* Sidebar is desktop-first; small screens get a horizontal nav bar. */}
         <div className="hidden lg:block">
@@ -540,7 +540,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             />
           )}
           {/* mobile nav — horizontal scroll of the same sections */}
-          <nav className="lg:hidden flex gap-2 overflow-x-auto pb-1 -mx-1 px-1" aria-label="Primary">
+          <nav className="lg:hidden flex gap-2 overflow-x-auto pb-2 -mx-1 px-1 max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Primary">
             {NAV.map(item => {
               const Icon = item.icon
               return (
@@ -561,10 +561,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
           {/* header */}
-          <header className="stg flex items-start justify-between pt-2 px-1 flex-wrap gap-4">
+          <header className="stg flex items-start justify-between pt-2 px-1 flex-wrap gap-4 min-w-0">
             <div>
               <MonoLabel className="text-[12px] tracking-wide">{nowLabel()}</MonoLabel>
-              <h1 className="font-display font-light text-[40px] text-ink leading-[1.1] mt-1.5">{heading}</h1>
+              <h1 className="font-display font-light text-[30px] sm:text-[40px] text-ink leading-[1.1] mt-1.5 break-words">{heading}</h1>
               <p className="text-[15px] text-ink-dim mt-1.5">{summary}</p>
             </div>
             <div className="flex items-center gap-3 pt-3">

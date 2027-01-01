@@ -49,7 +49,10 @@
   }
   body {
     @apply bg-paper text-ink antialiased;
+    overflow-x: clip;
   }
+  html { overflow-x: clip; }
+  img, svg, video { max-width: 100%; }
   ::selection {
     background: rgba(232, 165, 82, 0.35);
   }
