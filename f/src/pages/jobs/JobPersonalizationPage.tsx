@@ -199,7 +199,7 @@ export function JobPersonalizationPage() {
                 <div className="flex items-center gap-3">
                   <h3 className="font-display text-xl text-ink">Tailored ATS Resume</h3>
                   <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-sage-bright/20 text-sage-bright border border-sage-bright/30">
-                    ATS Pass Score: {atsResult.atsScore}%
+                    Keyword coverage: {atsResult.atsScore}%
                   </span>
                 </div>
                 <p className="text-xs text-ink-dim mt-1">

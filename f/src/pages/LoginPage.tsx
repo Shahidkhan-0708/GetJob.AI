@@ -4,7 +4,7 @@ import { useAuth } from '../lib/AuthContext';
 import { PasswordField } from '../components/PasswordField';
 
 export default function LoginPage() {
-  const { signIn } = useAuth();
+  const { signIn, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,6 +21,16 @@ export default function LoginPage() {
       setError(result.error);
     } else {
       navigate('/dashboard', { replace: true });
+    }
+  };
+
+  const handleGoogle = async () => {
+    setError('');
+    setSubmitting(true);
+    const result = await signInWithGoogle();
+    if (result.error) {
+      setSubmitting(false);
+      setError(result.error);
     }
   };
 
@@ -47,6 +57,15 @@ export default function LoginPage() {
 
         <h1 className="text-white text-2xl font-semibold mb-2">Welcome back</h1>
         <p className="text-white/50 text-sm mb-8">Sign in to your GetJob.AI dashboard.</p>
+
+        <button type="button" onClick={handleGoogle} disabled={submitting} className="w-full bg-white text-[#141d26] font-semibold py-2.5 rounded-lg text-sm hover:-translate-y-0.5 transition-transform disabled:opacity-50 disabled:transform-none mb-4">
+          Continue with Google
+        </button>
+        <div className="flex items-center gap-3 mb-4" aria-hidden="true">
+          <span className="h-px flex-1 bg-white/10" />
+          <span className="text-white/40 text-xs">or with email</span>
+          <span className="h-px flex-1 bg-white/10" />
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
