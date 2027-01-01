@@ -8,6 +8,7 @@ interface AuthState {
   loading: boolean;
   signUp: (email: string, password: string, name?: string) => Promise<{ error?: string }>;
   signIn: (email: string, password: string) => Promise<{ error?: string }>;
+  signInWithGoogle: () => Promise<{ error?: string }>;
   requestPasswordReset: (email: string) => Promise<{ error?: string }>;
   updatePassword: (password: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
@@ -193,6 +194,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const signInWithGoogle = async () => {
+    if (!supabaseConfigured) {
+      return { error: 'Google sign-in is unavailable because authentication is not configured on this deployment.' };
+    }
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/dashboard` },
+      });
+      if (error) {
+        if (/provider.*not enabled|unsupported provider/i.test(error.message)) {
+          return { error: 'Google sign-in is not enabled yet. Please use email and password.' };
+        }
+        return { error: humanAuthError(error.message, 'Google sign-in failed. Please try again.') };
+      }
+      return {};
+    } catch (err: any) {
+      return { error: humanAuthError(err?.message, AUTH_UNREACHABLE_MESSAGE) };
+    }
+  };
+
   const requestPasswordReset = async (email: string) => {
     if (!supabaseConfigured) {
       return { error: 'Password reset is unavailable because authentication is not configured on this deployment.' };
@@ -243,6 +265,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       signUp,
       signIn,
+      signInWithGoogle,
       requestPasswordReset,
       updatePassword,
       signOut,

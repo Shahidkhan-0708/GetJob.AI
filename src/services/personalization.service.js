@@ -108,6 +108,14 @@ export async function submitReviewDecision(personalizationId, decision, { commen
   const personalization = await getPersonalization(personalizationId);
   if (!personalization) throw new Error(`Personalization ${personalizationId} not found`);
 
+  if (personalization.status === 'approved' || personalization.status === 'edited') {
+    if (decision === 'approved') return personalization;
+    throw new Error(`Personalization ${personalizationId} is already ${personalization.status}`);
+  }
+  if (personalization.status !== 'pending_review') {
+    throw new Error(`Personalization ${personalizationId} is ${personalization.status}, not pending_review`);
+  }
+
   const updates = { status: decision };
 
   if (decision === 'approved') {
@@ -248,6 +256,7 @@ async function listPersonalizationsByIds(ids) {
   const { data, error } = await supabase
     .from('personalization_results')
     .select('*')
+    .eq('status', 'pending_review')
     .in('id', ids);
   if (error) throw error;
   return data || [];

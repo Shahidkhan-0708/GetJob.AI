@@ -1055,49 +1055,24 @@ Generate the complete tailored resume in clean GitHub Markdown format with these
 Return ONLY the Markdown resume, no conversational filler or preambles.`;
 
     let generatedMarkdown = '';
-    let atsScore = 88;
+    let atsScore = 0;
 
     try {
       generatedMarkdown = await callOpenAI(prompt);
       generatedMarkdown = generatedMarkdown.replace(/^```markdown\n/, '').replace(/\n```$/, '').trim();
     } catch (aiErr) {
-      logger.warn(`OpenAI resume generation fallback triggered: ${aiErr.message}`);
-      generatedMarkdown = `# Candidate Name
-Email: candidate@example.com | Location: ${job.location || 'Remote'} | LinkedIn: linkedin.com/in/candidate | GitHub: github.com/candidate
-
-## PROFESSIONAL SUMMARY
-Results-driven software engineer with demonstrated expertise in building high-performance systems and full-stack web applications. Proven track record of developing reliable services aligned with ${job.company}'s requirements for the ${job.title} role.
-
-## TECHNICAL SKILLS
-- **Languages:** TypeScript, JavaScript, Python, SQL, HTML5, CSS3
-- **Frameworks & Backend:** Node.js, Express.js, React 19, Next.js, Fastify, REST APIs
-- **Databases & Systems:** PostgreSQL, Supabase, Redis, BullMQ, pgvector
-- **Developer Tools & Infrastructure:** Docker, Git, GitHub Actions, Playwright, Linux
-
-## EXPERIENCE
-**Software Engineering Intern / Developer** | Remote | 2024 - Present
-- Designed and built an autonomous outreach and workflow automation system handling 500+ records daily, decreasing manual processing latency by 65% through optimized batching.
-- Engineered resilient multi-source API integration layer with BullMQ and Redis queues, achieving 99.8% uptime across asynchronous data ingestion workers.
-- Implemented Supabase PostgreSQL relational schemas with Row Level Security (RLS) policies, preventing unauthorized data access across multi-tenant user workspaces.
-
-## PROJECTS
-**Autonomous Outreach & Job Platform** | Node.js, React 19, Supabase, Redis
-- Architected full-stack platform featuring automated job discovery adapters (Greenhouse, Lever, Ashby), indexing 100+ active openings in under 15 seconds.
-- Integrated AI reply detection and classification pipeline with multi-tier heuristic fallbacks, categorizing incoming recruiter communications with 90%+ precision.
-
-## EDUCATION
-**Bachelor of Technology in Computer Science & Engineering**
-Relevant Coursework: Data Structures & Algorithms, Database Management Systems, Distributed Systems, Computer Networks`;
-      atsScore = 85;
+      logger.warn(`Resume generation unavailable: ${aiErr.message}`);
+      return res.status(502).json({ error: 'Resume generation is temporarily unavailable. Please try again shortly.', code: 'GENERATION_UNAVAILABLE' });
     }
 
     const generatedLower = generatedMarkdown.toLowerCase();
     const foundKeywords = matchedKeywords.filter(kw => generatedLower.includes(kw));
-    const coverage = matchedKeywords.length > 0 ? (foundKeywords.length / matchedKeywords.length) : 0.85;
-    atsScore = Math.min(Math.max(Math.round(75 + coverage * 23), 75), 98);
+    const coverage = matchedKeywords.length > 0 ? (foundKeywords.length / matchedKeywords.length) : 0;
+    // Honest keyword-coverage heuristic (not a measured ATS result): no floor.
+    atsScore = Math.round(coverage * 100);
 
     const suggestions = [
-      'Single-column structure ensures 100% compatibility with Workday, Greenhouse, and Lever parsers.',
+      'Single-column structure for standard ATS parsers. Score is keyword coverage of the job description, not a measured ATS result.',
       `Matched ${foundKeywords.length} key technical terms from the ${job.company} job description.`,
       'All bullets strictly formatted to the Google XYZ impact formula.',
     ];
@@ -1439,19 +1414,36 @@ jobSearchRouter.post('/jobs/:id/apply-live', async (req, res) => {
     if (jErr || !job) return res.status(404).json({ error: 'Job not found.' });
     if (!job.url) return res.status(400).json({ error: 'Job does not have an application URL.' });
 
-    const email = req.user.email || 'shahidkhan07191@gmail.com';
-    const name = req.user.user_metadata?.name || 'Shahid Khan';
-    const [firstName, ...rest] = name.split(' ');
-    const lastName = rest.join(' ') || 'Khan';
+    const { data: existingApplication } = await supabase
+      .from('applications')
+      .select('id, status, applied_at')
+      .eq('user_id', req.user.id)
+      .eq('job_id', job.id)
+      .maybeSingle();
+    if (existingApplication || job.status === 'applied') {
+      return res.json({
+        success: true,
+        alreadyApplied: true,
+        message: `Already applied to ${job.title} @ ${job.company}; bot not relaunched.`,
+        application: existingApplication || null,
+      });
+    }
+
+    const meta = req.user.user_metadata || {};
+    const email = req.user.email || '';
+    const name = meta.name || meta.full_name || '';
+    const [firstName = '', ...rest] = name.split(' ');
+    const lastName = rest.join(' ');
 
     const candidateData = {
       firstName,
       lastName,
       name,
       email,
-      phone: '+91-9876543210',
-      linkedin: 'https://www.linkedin.com/in/shahid',
-      github: 'https://github.com/shahid',
+      phone: meta.phone || '',
+      linkedin: meta.linkedin || '',
+      github: meta.github || '',
+      portfolio: meta.portfolio || meta.website || '',
     };
 
     // Launch Playwright bot in background so API response returns fast

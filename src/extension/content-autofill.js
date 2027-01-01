@@ -14,12 +14,12 @@
     lastName: 'Khan',
     fullName: 'Shahid Khan',
     email: 'shahidkhan07191@gmail.com',
-    phone: '+91-9876543210',
+    phone: '', // set from your profile; never autofill a fake number
     location: 'India',
     company: 'Freelance / Open Source',
-    linkedin: 'https://www.linkedin.com/in/shahid',
-    github: 'https://github.com/shahid',
-    portfolio: 'https://github.com/shahid',
+    linkedin: 'https://www.linkedin.com/in/shahid-khan0708',
+    github: 'https://github.com/Shahidkhan-0708',
+    portfolio: 'https://shahid-khan.pages.dev',
     summary: 'Full-stack & AI engineer with hands-on experience in Node.js, TypeScript, Python, distributed systems, and modern web architectures.',
   };
 

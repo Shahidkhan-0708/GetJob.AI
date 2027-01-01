@@ -48,16 +48,16 @@ export async function launchLivePlaywrightApplier(options) {
     await page.waitForTimeout(2500);
 
     // Profile data
-    const firstName = candidateData.first_name || candidateData.firstName || 'Shahid';
-    const lastName = candidateData.last_name || candidateData.lastName || 'Khan';
+    const firstName = candidateData.first_name || candidateData.firstName || '';
+    const lastName = candidateData.last_name || candidateData.lastName || '';
     const fullName = candidateData.name || `${firstName} ${lastName}`;
-    const email = candidateData.email || 'shahidkhan07191@gmail.com';
-    const phone = candidateData.phone || '+91-9876543210';
+    const email = candidateData.email || '';
+    const phone = candidateData.phone || '';
     const location = candidateData.location || 'India';
     const currentCompany = candidateData.currentCompany || 'Freelance / Open Source';
-    const linkedin = candidateData.linkedin || 'https://www.linkedin.com/in/shahid';
-    const github = candidateData.github || 'https://github.com/shahid';
-    const portfolio = candidateData.portfolio || candidateData.website || 'https://github.com/shahid';
+    const linkedin = candidateData.linkedin || '';
+    const github = candidateData.github || '';
+    const portfolio = candidateData.portfolio || candidateData.website || '';
     const summary = candidateData.summary || 'Full-stack & AI engineer with hands-on experience in Node.js, TypeScript, Python, distributed systems, and modern web architectures.';
 
     const fieldsFilled = [];
